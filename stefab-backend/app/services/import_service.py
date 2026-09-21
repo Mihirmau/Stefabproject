@@ -163,9 +163,10 @@ def import_orders_data(
         db.add(audit)
         db.commit()
 
-        # Invalidate forecast cache since new sales data arrived
-        from app.services.cache_service import invalidate_cache_pattern
-        invalidate_cache_pattern("forecast:*")
+        # Wipe ALL cache entries so next dashboard load hits Neon DB fresh
+        from app.services.cache_service import flush_all_cache
+        flush_all_cache()
+        logger.info(f"cache cleared after import: '{filename}' — all cached data wiped.")
 
         return ImportResult(
             import_id=import_record.id,
@@ -277,6 +278,11 @@ def import_inventory_data(
         )
         db.add(audit)
         db.commit()
+
+        # Wipe ALL cache entries so next dashboard load hits Neon DB fresh
+        from app.services.cache_service import flush_all_cache
+        flush_all_cache()
+        logger.info(f"cache cleared after import: '{filename}' — all cached data wiped.")
 
         return ImportResult(
             import_id=import_record.id,

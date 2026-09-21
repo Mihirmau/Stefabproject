@@ -53,7 +53,8 @@ def get_cache(key: str) -> Optional[Any]:
 def set_cache(key: str, data: Any, ttl_seconds: int = None) -> None:
     """Store value in Redis or in-memory fallback with TTL."""
     ttl = ttl_seconds or settings.FORECAST_CACHE_TTL_SECONDS
-    json_data = json.dumps(data)
+    # default=str converts datetime/date values (e.g. forecast generated_at) to ISO strings
+    json_data = json.dumps(data, default=str)
 
     if _redis_client:
         try:
@@ -81,3 +82,27 @@ def invalidate_cache_pattern(pattern: str) -> None:
     to_delete = [k for k in _memory_cache if k.startswith(prefix)]
     for k in to_delete:
         del _memory_cache[k]
+
+
+def flush_all_cache() -> int:
+    """
+    Completely wipes ALL cached data — both Redis and the in-memory dict.
+    Called immediately after any successful data import so the next dashboard
+    load always hits the database fresh.
+    Returns number of keys deleted.
+    """
+    global _memory_cache
+    count = 0
+
+    if _redis_client:
+        try:
+            _redis_client.flushdb()
+            logger.info("cache cleared after import: Redis flushed all keys.")
+        except Exception as e:
+            logger.warning(f"Redis flushdb error: {e}")
+
+    # Clear in-memory dict entirely
+    count = len(_memory_cache)
+    _memory_cache = {}
+    logger.info(f"cache cleared after import: In-memory cache wiped ({count} keys removed).")
+    return count

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis
 } from 'recharts';
-import { Factory, X, Clock, Package, Brain, ChevronRight, AlertTriangle } from 'lucide-react';
-import { productionRecommendations, MACHINES } from '../data/mockData';
+import { Factory, X, Clock, Package, Brain, ChevronRight, AlertTriangle, RefreshCw, Database } from 'lucide-react';
+import { getProductionRecommendations } from '../api/inventory';
 import { PageHeader, StatusBadge, ProgressBar, ConfidenceBadge } from '../components/ui';
 
 const ACTION_COLORS = {
@@ -23,24 +23,58 @@ const PRIORITY_BADGE = {
 export default function ProductionPlanning() {
   const [selectedRow, setSelectedRow] = useState(null);
   const [filterAction, setFilterAction] = useState('All');
+  const [rawData, setRawData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const data = productionRecommendations.map(r => ({
-    ...r,
-    machine: MACHINES.find(m => m.id === r.machineId),
-  }));
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await getProductionRecommendations();
+      setRawData(result || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load production recommendations.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => { fetchData(); }, []);
+
+  const data = rawData;
   const filtered = filterAction === 'All' ? data : data.filter(d => d.action === filterAction);
 
   // Chart data for drawer
   const drawerChartData = selectedRow ? [
-    { name: 'Current Stock', value: selectedRow.currentStock, fill: '#0F4C81' },
-    { name: 'In Production', value: selectedRow.inProduction, fill: '#14B8A6' },
-    { name: 'Recommended', value: selectedRow.recommendedProduction, fill: '#059669' },
-    { name: 'Forecast Q', value: selectedRow.forecastDemand, fill: '#7c3aed' },
+    { name: 'Current Stock', value: selectedRow.current_stock, fill: '#0F4C81' },
+    { name: 'In Production', value: selectedRow.in_production, fill: '#14B8A6' },
+    { name: 'Recommended', value: selectedRow.recommended_production, fill: '#059669' },
+    { name: 'Forecast Q', value: selectedRow.forecast_demand, fill: '#7c3aed' },
   ] : [];
+
+  const drawerTimeline = selectedRow
+    ? `${selectedRow.lead_time_days}-day lead time — schedule production now to cover ${selectedRow.forecast_demand} units of forecast demand.`
+    : '';
 
   return (
     <div className="relative">
+      {loading && (
+        <div className="flex items-center justify-center min-h-64">
+          <div className="text-center">
+            <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
+            <p className="text-gray-600 font-medium">Loading live production data from database…</p>
+          </div>
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-2">
+          <AlertTriangle size={16} /> {error}
+          <button onClick={fetchData} className="ml-auto btn-secondary text-xs"><RefreshCw size={12}/> Retry</button>
+        </div>
+      )}
+      {!loading && (
+        <>
       <PageHeader
         title="Smart Production Planning"
         subtitle="AI-powered production recommendations based on demand forecast, inventory levels, and lead times"
@@ -110,24 +144,24 @@ export default function ProductionPlanning() {
                   >
                     <td>
                       <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: row.machine?.color }} />
+                        <div className={`w-2 h-2 rounded-full ${colors.dot}`} />
                         <div>
-                          <p className="font-semibold text-gray-900 text-sm">{row.machine?.name}</p>
-                          <p className="text-xs text-gray-400">{row.machine?.category}</p>
+                          <p className="font-semibold text-gray-900 text-sm">{row.machine_name}</p>
+                          <p className="text-xs text-gray-400">{row.category}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="text-center font-semibold">{row.forecastDemand} u</td>
+                    <td className="text-center font-semibold">{row.forecast_demand} u</td>
                     <td className="text-center">
                       <span className={`font-bold text-sm ${
-                        row.currentStock <= 5 ? 'text-red-600' :
-                        row.currentStock <= 8 ? 'text-amber-600' : 'text-gray-800'
-                      }`}>{row.currentStock}</span>
+                        row.current_stock <= 5 ? 'text-red-600' :
+                        row.current_stock <= 8 ? 'text-amber-600' : 'text-gray-800'
+                      }`}>{row.current_stock}</span>
                     </td>
-                    <td className="text-center text-teal-700 font-medium">{row.inProduction}</td>
-                    <td className="text-center text-gray-600">{row.leadTime}d</td>
+                    <td className="text-center text-teal-700 font-medium">{row.in_production}</td>
+                    <td className="text-center text-gray-600">{row.lead_time_days}d</td>
                     <td className="text-center">
-                      <span className="font-bold text-navy-900">{row.recommendedProduction}</span>
+                      <span className="font-bold text-navy-900">{row.recommended_production}</span>
                     </td>
                     <td className="text-center">
                       <span className={`${PRIORITY_BADGE[row.priority]} inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full`}>
@@ -196,8 +230,8 @@ export default function ProductionPlanning() {
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-xs font-semibold text-teal-300 uppercase tracking-wider mb-1">Production Recommendation</p>
-                    <h3 className="text-xl font-bold">{selectedRow.machine?.name}</h3>
-                    <p className="text-sm text-white/70 mt-1">{selectedRow.machine?.category}</p>
+                    <h3 className="text-xl font-bold">{selectedRow.machine_name}</h3>
+                    <p className="text-sm text-white/70 mt-1">{selectedRow.category}</p>
                   </div>
                   <button
                     onClick={() => setSelectedRow(null)}
@@ -210,7 +244,7 @@ export default function ProductionPlanning() {
                   <div className={`${ACTION_COLORS[selectedRow.action].bg} ${ACTION_COLORS[selectedRow.action].text} px-3 py-1 rounded-full text-xs font-bold`}>
                     {selectedRow.action}
                   </div>
-                  <ConfidenceBadge value={selectedRow.confidence} />
+                  <ConfidenceBadge value={selectedRow.confidence_pct} />
                 </div>
               </div>
 
@@ -229,10 +263,10 @@ export default function ProductionPlanning() {
                 {/* Key Metrics */}
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { label: 'Forecast Demand', value: `${selectedRow.forecastDemand} units`, color: '#7c3aed' },
-                    { label: 'Recommended Qty', value: `${selectedRow.recommendedProduction} units`, color: '#059669' },
-                    { label: 'Current Stock', value: `${selectedRow.currentStock} units`, color: '#0F4C81' },
-                    { label: 'Lead Time', value: `${selectedRow.leadTime} days`, color: '#14B8A6' },
+                    { label: 'Forecast Demand', value: `${selectedRow.forecast_demand} units`, color: '#7c3aed' },
+                    { label: 'Recommended Qty', value: `${selectedRow.recommended_production} units`, color: '#059669' },
+                    { label: 'Current Stock', value: `${selectedRow.current_stock} units`, color: '#0F4C81' },
+                    { label: 'Lead Time', value: `${selectedRow.lead_time_days} days`, color: '#14B8A6' },
                   ].map(m => (
                     <div key={m.label} className="p-3 bg-gray-50 rounded-xl border border-gray-100">
                       <p className="text-xs text-gray-500 font-medium mb-1">{m.label}</p>
@@ -250,11 +284,7 @@ export default function ProductionPlanning() {
                       <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                       <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                       <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12, border: '1px solid #e2e8f0' }} />
-                      <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                        {drawerChartData.map((entry, i) => (
-                          <rect key={i} fill={entry.fill} />
-                        ))}
-                      </Bar>
+                      <Bar dataKey="value" radius={[4, 4, 0, 0]} fill="#0F4C81" />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -265,14 +295,14 @@ export default function ProductionPlanning() {
                     <Clock size={14} className="text-navy-900" />
                     <p className="text-xs font-bold text-navy-900">Production Timeline</p>
                   </div>
-                  <p className="text-sm text-navy-700 font-medium">{selectedRow.timeline}</p>
+                  <p className="text-sm text-navy-700 font-medium">{drawerTimeline}</p>
                 </div>
 
                 {/* Required Components */}
                 <div>
                   <p className="text-sm font-semibold text-gray-700 mb-2">Required Components</p>
                   <div className="space-y-1.5">
-                    {selectedRow.requiredComponents.map((comp, i) => (
+                    {selectedRow.required_components.map((comp, i) => (
                       <div key={i} className="flex items-center gap-2 text-sm text-gray-600 p-2 bg-gray-50 rounded-lg">
                         <Package size={13} className="text-teal-500 flex-shrink-0" />
                         {comp}
@@ -295,6 +325,8 @@ export default function ProductionPlanning() {
           </>
         )}
       </AnimatePresence>
+        </>
+      )}
     </div>
   );
 }

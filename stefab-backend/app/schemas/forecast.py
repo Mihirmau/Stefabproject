@@ -22,6 +22,26 @@ class ForecastResponse(BaseModel):
     historical_last_12: List[dict]  # month, quantity
 
 
+class ForecastSummaryItem(BaseModel):
+    """
+    Latest persisted forecast per machine, aggregated for summary tables/charts.
+    Read straight from the forecast_results table (no model re-training).
+    """
+    machine_id: int
+    model_code: str
+    machine_name: str
+    category: Optional[str] = None
+    unit_price: float
+    color: str
+    months: List[ForecastPoint]
+    forecast_total: int
+    confidence_pct: float
+    model_used: Optional[str] = None
+    last_actual_monthly_avg: Optional[float] = None
+    trend_pct: Optional[float] = None
+    generated_at: Optional[datetime] = None
+
+
 class ModelComparisonItem(BaseModel):
     model_name: str
     model_type: str

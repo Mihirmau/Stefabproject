@@ -1,36 +1,105 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Package, Clock, Truck, AlertTriangle, CheckCircle } from 'lucide-react';
-import { componentInventory, supplierLeadTimes, spareParts_AXS15 } from '../data/mockData';
-import { PageHeader, ProgressBar, AnimatedNumber } from '../components/ui';
+import { Package, Truck, AlertTriangle, Database, RefreshCw } from 'lucide-react';
+import { getInventoryOverview, getComponentInventory } from '../api/inventory';
+import { spareParts_AXS15 } from '../data/mockData';
+import { PageHeader, ProgressBar } from '../components/ui';
 
-const ICON_MAP = {
-  layers: '🔩',
-  zap: '⚡',
-  circle: '⚙️',
-  cpu: '🔌',
-  activity: '📟',
-  disc: '🥁',
-  'toggle-right': '🔧',
-  shield: '🛡️',
-};
+function iconFor(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('motor')) return '⚡';
+  if (n.includes('steel')) return '🔩';
+  if (n.includes('bearing')) return '⚙️';
+  if (n.includes('panel') || n.includes('control')) return '🔌';
+  if (n.includes('pump')) return '📟';
+  if (n.includes('drum') || n.includes('cylinder')) return '🥁';
+  if (n.includes('belt')) return '🔧';
+  return '🔩';
+}
+
+function riskFromStatus(status) {
+  const s = (status || '').toLowerCase();
+  if (s.includes('critical')) return 'Critical';
+  if (s.includes('reorder')) return 'Low';
+  return 'Healthy';
+}
+
+function suggestedPurchase(comp) {
+  const safeDays = comp.lead_time_days * 1.5;
+  const gapDays = Math.max(0, safeDays - comp.days_of_supply);
+  return Math.max(0, Math.round(gapDays * comp.avg_daily_usage));
+}
 
 export default function InventoryPlanning() {
   const [activeTab, setActiveTab] = useState('components');
   const [selectedComp, setSelectedComp] = useState(null);
+  const [inventoryData, setInventoryData] = useState([]);
+  const [componentData, setComponentData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const stockoutRisk = (comp) => {
-    const ratio = comp.currentStock / comp.forecastReq;
-    if (ratio < 0.4) return 'Critical';
-    if (ratio < 0.7) return 'Low';
-    return 'Healthy';
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [invResult, compResult] = await Promise.all([
+        getInventoryOverview(),
+        getComponentInventory().catch(() => []),
+      ]);
+      setInventoryData(invResult || []);
+      setComponentData(compResult || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load inventory data.');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => { fetchData(); }, []);
+
+  // Derive supplier overview from live component inventory data
+  const supplierData = [];
+  {
+    const bySupplier = {};
+    componentData.forEach((c) => {
+      if (!bySupplier[c.supplier]) bySupplier[c.supplier] = [];
+      bySupplier[c.supplier].push(c);
+    });
+    Object.entries(bySupplier).forEach(([supplier, comps]) => {
+      const leadTime = Math.max(...comps.map((c) => c.lead_time_days));
+      const minSupply = Math.min(...comps.map((c) => c.days_of_supply));
+      const reorderCount = comps.filter((c) => c.reorder_needed).length;
+      supplierData.push({
+        supplier,
+        component: comps.map((c) => c.name).join(', '),
+        leadTime,
+        reliability: Math.max(85, Math.round(100 - reorderCount * 4)),
+        lastDelivery: `${minSupply.toFixed(1)}d of supply left`,
+      });
+    });
+  }
 
   return (
     <div>
+      {loading && (
+        <div className="flex items-center justify-center min-h-64">
+          <div className="text-center">
+            <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
+            <p className="text-gray-600 font-medium">Loading live inventory data from Neon PostgreSQL…</p>
+          </div>
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-2">
+          <AlertTriangle size={16} /> {error}
+          <button onClick={fetchData} className="ml-auto btn-secondary text-xs"><RefreshCw size={12}/> Retry</button>
+        </div>
+      )}
+      {!loading && (
+        <>
       <PageHeader
         title="Inventory Planning"
-        subtitle="Component-level inventory analysis, procurement recommendations, and supplier lead-time overview"
+        subtitle={`Live inventory status · ${inventoryData.length} machine lines from Neon PostgreSQL`}
         icon={Package}
         actions={
           <div className="flex gap-2">
@@ -55,9 +124,10 @@ export default function InventoryPlanning() {
         <>
           {/* Component Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-            {componentInventory.map((comp, i) => {
-              const risk = stockoutRisk(comp);
-              const stockPct = Math.min(100, Math.round((comp.currentStock / comp.forecastReq) * 100));
+            {componentData.map((comp, i) => {
+              const risk = riskFromStatus(comp.status);
+              const safeDays = comp.lead_time_days * 1.5;
+              const supplyPct = Math.min(100, Math.round((comp.days_of_supply / Math.max(safeDays, 0.1)) * 100));
               return (
                 <motion.div
                   key={comp.id}
@@ -70,7 +140,7 @@ export default function InventoryPlanning() {
                   onClick={() => setSelectedComp(selectedComp?.id === comp.id ? null : comp)}
                 >
                   <div className="flex items-start justify-between mb-3">
-                    <div className="text-2xl">{ICON_MAP[comp.icon]}</div>
+                    <div className="text-2xl">{iconFor(comp.name)}</div>
                     <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                       risk === 'Critical' ? 'bg-red-50 text-red-600' :
                       risk === 'Low' ? 'bg-amber-50 text-amber-600' :
@@ -82,31 +152,31 @@ export default function InventoryPlanning() {
                   <div className="space-y-2 mb-3">
                     <div className="flex justify-between text-xs">
                       <span className="text-gray-500">Current Stock</span>
-                      <span className="font-semibold text-gray-900">{comp.currentStock} {comp.unit}</span>
+                      <span className="font-semibold text-gray-900">{comp.current_stock} {comp.unit}</span>
                     </div>
                     <ProgressBar
-                      value={comp.currentStock}
-                      max={comp.forecastReq}
+                      value={comp.days_of_supply}
+                      max={safeDays}
                       color={risk === 'Critical' ? '#dc2626' : risk === 'Low' ? '#d97706' : '#059669'}
                     />
                     <div className="flex justify-between text-xs text-gray-400">
-                      <span>Forecast Req: {comp.forecastReq} {comp.unit}</span>
-                      <span>{stockPct}%</span>
+                      <span>Days of Supply: {comp.days_of_supply}d</span>
+                      <span>{supplyPct}% of safe buffer</span>
                     </div>
                   </div>
 
                   <div className="border-t border-gray-100 pt-3 space-y-1.5">
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Safety Stock</span>
-                      <span className="font-medium text-gray-700">{comp.safetyStock} {comp.unit}</span>
-                    </div>
-                    <div className="flex justify-between text-xs">
-                      <span className="text-gray-500">Suggested Purchase</span>
-                      <span className="font-bold text-navy-900">{comp.suggestedPurchase} {comp.unit}</span>
+                      <span className="text-gray-500">Avg Daily Usage</span>
+                      <span className="font-medium text-gray-700">{comp.avg_daily_usage} {comp.unit}/day</span>
                     </div>
                     <div className="flex justify-between text-xs">
                       <span className="text-gray-500">Lead Time</span>
-                      <span className="font-medium text-teal-600">{comp.leadTimeDays} days</span>
+                      <span className="font-medium text-teal-600">{comp.lead_time_days} days</span>
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-gray-500">Supplier</span>
+                      <span className="font-bold text-navy-900 truncate max-w-[120px]">{comp.supplier}</span>
                     </div>
                   </div>
                 </motion.div>
@@ -124,7 +194,7 @@ export default function InventoryPlanning() {
               <div className="flex items-start justify-between mb-4">
                 <div>
                   <h3 className="text-lg font-bold text-gray-900">{selectedComp.name} — Detailed View</h3>
-                  <p className="text-sm text-gray-500 mt-0.5">Supplier: {selectedComp.supplier} · Lead Time: {selectedComp.leadTimeDays} days</p>
+                  <p className="text-sm text-gray-500 mt-0.5">Supplier: {selectedComp.supplier} · Lead Time: {selectedComp.lead_time_days} days</p>
                 </div>
                 <button
                   onClick={() => setSelectedComp(null)}
@@ -133,10 +203,10 @@ export default function InventoryPlanning() {
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {[
-                  { label: 'Current Stock', value: `${selectedComp.currentStock} ${selectedComp.unit}`, color: '#0F4C81' },
-                  { label: 'Forecast Requirement', value: `${selectedComp.forecastReq} ${selectedComp.unit}`, color: '#7c3aed' },
-                  { label: 'Suggested Purchase', value: `${selectedComp.suggestedPurchase} ${selectedComp.unit}`, color: '#059669' },
-                  { label: 'Unit Cost', value: `₹${selectedComp.unitCost.toLocaleString('en-IN')}`, color: '#ea580c' },
+                  { label: 'Current Stock', value: `${selectedComp.current_stock} ${selectedComp.unit}`, color: '#0F4C81' },
+                  { label: 'Days of Supply', value: `${selectedComp.days_of_supply} days`, color: '#7c3aed' },
+                  { label: 'Suggested Purchase', value: `${suggestedPurchase(selectedComp)} ${selectedComp.unit}`, color: '#059669' },
+                  { label: 'Unit Cost', value: `₹${selectedComp.unit_cost.toLocaleString('en-IN')}`, color: '#ea580c' },
                 ].map(m => (
                   <div key={m.label} className="p-4 bg-gray-50 rounded-xl border border-gray-100 text-center">
                     <p className="text-xl font-bold mb-1" style={{ color: m.color }}>{m.value}</p>
@@ -148,7 +218,7 @@ export default function InventoryPlanning() {
                 <div className="flex items-center gap-2">
                   <AlertTriangle size={15} className="text-navy-900" />
                   <p className="text-sm font-semibold text-navy-900">
-                    Estimated Purchase Value: ₹{(selectedComp.suggestedPurchase * selectedComp.unitCost).toLocaleString('en-IN')}
+                    Estimated Purchase Value: ₹{(suggestedPurchase(selectedComp) * selectedComp.unit_cost).toLocaleString('en-IN')}
                   </p>
                 </div>
                 <button className="btn-primary text-xs">
@@ -158,7 +228,7 @@ export default function InventoryPlanning() {
             </motion.div>
           )}
 
-          {/* Inventory Summary Table */}
+          {/* Component Inventory Summary */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -175,32 +245,30 @@ export default function InventoryPlanning() {
                     <th>Component</th>
                     <th>Supplier</th>
                     <th className="text-center">Current Stock</th>
-                    <th className="text-center">Forecast Req.</th>
-                    <th className="text-center">Safety Stock</th>
-                    <th className="text-center">To Purchase</th>
+                    <th className="text-center">Avg Daily Usage</th>
+                    <th className="text-center">Days of Supply</th>
                     <th className="text-center">Lead Time</th>
-                    <th className="text-center">Value (₹)</th>
+                    <th className="text-center">Unit Cost (₹)</th>
                     <th className="text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {componentInventory.map((comp, i) => {
-                    const risk = stockoutRisk(comp);
+                  {componentData.map((comp, i) => {
+                    const risk = riskFromStatus(comp.status);
                     return (
                       <tr key={comp.id} className="cursor-pointer hover:bg-gray-50" onClick={() => setSelectedComp(comp)}>
                         <td>
                           <div className="flex items-center gap-2">
-                            <span>{ICON_MAP[comp.icon]}</span>
+                            <span>{iconFor(comp.name)}</span>
                             <span className="font-medium text-gray-900">{comp.name}</span>
                           </div>
                         </td>
                         <td className="text-gray-500 text-xs">{comp.supplier}</td>
-                        <td className="text-center font-semibold">{comp.currentStock}</td>
-                        <td className="text-center text-gray-600">{comp.forecastReq}</td>
-                        <td className="text-center text-gray-500">{comp.safetyStock}</td>
-                        <td className="text-center font-bold text-navy-900">{comp.suggestedPurchase}</td>
-                        <td className="text-center text-teal-600 font-medium">{comp.leadTimeDays}d</td>
-                        <td className="text-center text-xs">₹{((comp.suggestedPurchase * comp.unitCost)/100000).toFixed(1)}L</td>
+                        <td className="text-center font-semibold">{comp.current_stock}</td>
+                        <td className="text-center text-gray-600">{comp.avg_daily_usage}</td>
+                        <td className="text-center text-gray-500">{comp.days_of_supply}d</td>
+                        <td className="text-center text-teal-600 font-medium">{comp.lead_time_days}d</td>
+                        <td className="text-center text-xs">₹{comp.unit_cost.toLocaleString('en-IN')}</td>
                         <td className="text-center">
                           <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                             risk === 'Critical' ? 'bg-red-50 text-red-600' :
@@ -224,7 +292,7 @@ export default function InventoryPlanning() {
           animate={{ opacity: 1, y: 0 }}
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
         >
-          {supplierLeadTimes.map((s, i) => (
+          {supplierData.map((s, i) => (
             <motion.div
               key={s.supplier}
               initial={{ opacity: 0, y: 20 }}
@@ -254,7 +322,7 @@ export default function InventoryPlanning() {
                 </div>
                 <ProgressBar value={s.reliability} max={100} color={s.reliability >= 97 ? '#059669' : '#d97706'} />
                 <div className="flex justify-between text-xs text-gray-400 pt-1">
-                  <span>Last delivery</span>
+                  <span>Lowest stock buffer</span>
                   <span>{s.lastDelivery}</span>
                 </div>
               </div>
@@ -331,6 +399,8 @@ export default function InventoryPlanning() {
             </table>
           </div>
         </motion.div>
+      )}
+        </>
       )}
     </div>
   );

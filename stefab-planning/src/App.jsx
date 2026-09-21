@@ -8,13 +8,16 @@ import Dashboard from './pages/Dashboard';
 import DemandForecast from './pages/DemandForecast';
 import ProductionPlanning from './pages/ProductionPlanning';
 import InventoryPlanning from './pages/InventoryPlanning';
-import RegionalAnalytics from './pages/RegionalAnalytics';
-import CustomerSegments from './pages/CustomerSegments';
+// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+// import RegionalAnalytics from './pages/RegionalAnalytics';
+// import CustomerSegments from './pages/CustomerSegments';
 import AIInsights from './pages/AIInsights';
-import AIAssistant from './pages/AIAssistant';
+// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+// import AIAssistant from './pages/AIAssistant';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
-import ModelComparison from './pages/ModelComparison';
+// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+// import ModelComparison from './pages/ModelComparison';
 
 // Production Management & Auth Pages
 import Login from './pages/Login';
@@ -40,12 +43,15 @@ export default function App() {
           <Route path="/demand-forecast" element={<DemandForecast />} />
           <Route path="/production-planning" element={<ProductionPlanning />} />
           <Route path="/inventory-planning" element={<InventoryPlanning />} />
-          <Route path="/analytics" element={<Navigate to="/regional-analytics" replace />} />
+          {/* TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later */}
+          {/* <Route path="/analytics" element={<Navigate to="/regional-analytics" replace />} />
           <Route path="/regional-analytics" element={<RegionalAnalytics />} />
           <Route path="/customer-segments" element={<CustomerSegments />} />
           <Route path="/model-comparison" element={<ModelComparison />} />
+          */}
           <Route path="/ai-insights" element={<AIInsights />} />
-          <Route path="/ai-assistant" element={<AIAssistant />} />
+          {/* TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+          <Route path="/ai-assistant" element={<AIAssistant />} /> */}
           <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<Settings />} />
 

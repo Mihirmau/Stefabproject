@@ -2,7 +2,11 @@ import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Send, User, Sparkles, ChevronRight, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../components/ui';
-import { MACHINES, forecastData, inventoryStatus, aiInsights, productionRecommendations } from '../data/mockData';
+import { getMachines } from '../api/machines';
+import { getInventoryOverview, getComponentInventory, getProductionRecommendations } from '../api/inventory';
+import { getRegionalAnalytics, getSegmentAnalytics } from '../api/orders';
+import { getForecastSummary } from '../api/forecast';
+import { getDbRowCounts } from '../api/dashboard';
 
 const SUGGESTED_PROMPTS = [
   'What should we produce next month?',
@@ -15,51 +19,118 @@ const SUGGESTED_PROMPTS = [
   'What are the biggest cost saving opportunities?',
 ];
 
-function getAIResponse(query) {
+const cr = (v) => `₹${((v || 0) / 10000000).toFixed(1)} Cr`;
+const fmt = (v) => Number(v || 0).toLocaleString('en-IN');
+
+function suggestedPurchase(comp) {
+  const safeDays = comp.lead_time_days * 1.5;
+  const gapDays = Math.max(0, safeDays - comp.days_of_supply);
+  return Math.max(0, Math.round(gapDays * comp.avg_daily_usage));
+}
+
+function getAIResponse(query, ctx) {
   const q = query.toLowerCase();
+  const {
+    machines = [], recommendations = [], inventory = [], components = [],
+    regional = [], segments = [], forecast = [],
+  } = ctx;
+
+  const byModel = {};
+  (machines || []).forEach(m => { byModel[m.model_code] = m; });
 
   if (q.includes('produce') || q.includes('production') || q.includes('next month')) {
-    const critical = productionRecommendations.filter(r => r.action === 'Increase Production');
-    const list = critical.map(r => `• **${MACHINES.find(m => m.id === r.machineId)?.name}**: +${r.recommendedProduction} units (Priority: ${r.priority})`).join('\n');
-    return `Based on my analysis of current inventory and Q3 demand forecast, here are the production recommendations for August 2026:\n\n${list}\n\n**Key Drivers:**\n• Hospital sector expansion in South India\n• Hotel group bulk procurement for H2\n• Commercial laundry market recovery post-monsoon\n\nTotal recommended production: **${critical.reduce((s, r) => s + r.recommendedProduction, 0)} units** across ${critical.length} models. The highest priority is **AXE20 Washer Extractor** with stockout risk in 4 weeks.`;
+    const inc = recommendations.filter(r => r.action === 'Increase Production');
+    if (inc.length === 0) return 'Based on the live production recommendations, **no models currently need a production increase** — inventory coverage is adequate across the line.';
+    const list = inc.map(r => `• **${r.machine_name}**: +${r.recommended_production} units (Priority: ${r.priority}, ${r.coverage_pct}% coverage vs ${r.forecast_demand} forecast demand)`).join('\n');
+    const total = inc.reduce((s, r) => s + r.recommended_production, 0);
+    const top = [...inc].sort((a, b) => (a.priority === 'Critical') - (b.priority === 'Critical') || b.recommended_production - a.recommended_production)[0];
+    return `Based on live inventory and demand forecast, here are the **production recommendations for the next quarter**:\n\n${list}\n\nTotal recommended production: **${total.toLocaleString('en-IN')} units** across ${inc.length} model${inc.length > 1 ? 's' : ''}. The highest priority is **${top.machine_name}** (${top.priority}).`;
   }
 
   if (q.includes('stockout') || q.includes('risk') || q.includes('critical')) {
-    const critical = inventoryStatus.filter(s => s.status === 'Critical' || s.status === 'Low');
-    return `I've identified **${critical.length} models** with stockout or low stock risk:\n\n${critical.map(s => {
-      const m = MACHINES.find(m => m.id === s.machineId);
-      return `• **${m?.name}**: ${s.currentStock} units in stock (Status: ${s.status}) — Lead time: ${s.leadTime} days`;
-    }).join('\n')}\n\n**Most Critical: D80 Industrial Dryer** — Only 5 units in stock with 22-day lead time and 50-unit Q3 forecast. Recommend immediate production start.\n\n**Action Required:** Issue production orders for D80 and AXE20 before August 3, 2026 to avoid stockout risk by September.`;
+    const risky = inventory.filter(s => s.status === 'Critical' || s.status === 'Low');
+    if (risky.length === 0) return `Good news — no machine models are currently at **stockout risk**. All ${inventory.length} active models have healthy coverage.`;
+    return `I've identified **${risky.length} model${risky.length > 1 ? 's' : ''}** with stockout or low-stock risk from the live inventory table:\n\n${risky.map(s => `• **${s.machine_name}**: ${s.current_stock} units in stock (${s.coverage_pct}% coverage, status: ${s.status}) — lead time ${s.lead_time_days} days`).join('\n')}\n\nThe most critical: **${risky[0].machine_name}** at ${risky[0].coverage_pct}% coverage. Recommend starting production runs immediately to avoid stockouts against the ${risky[0].forecast_demand_q3}-unit quarterly forecast.`;
   }
 
   if (q.includes('region') || q.includes('demand') || q.includes('highest')) {
-    return `**South India** is the highest-demand region with **32% of total orders** and **+18% YoY growth** — the strongest growth rate across all regions.\n\n**Regional Breakdown (24M totals):**\n• 🔵 South India: 32% share · +18% growth · Top: Hospitals\n• 🟠 North India: 28% share · +12% growth · Top: Hotels\n• 🔴 West India: 18% share · +14% growth · Top: Industrial\n• 🟣 East India: 15% share · +8% growth · Top: Commercial Laundries\n• 🟢 Export: 7% share · +22% growth · Top: Textile\n\n**Key Insight:** The hospital procurement cycle in South India (AIIMS, Apollo, Manipal network expansions) is the primary driver of Washer Extractor demand. Recommend dedicating 40% of AXS15 & AXE20 production for South India allocation.`;
+    if (regional.length === 0) return 'No regional data in the database yet — import order history to enable regional analysis.';
+    const top = [...regional].sort((a, b) => b.revenue - a.revenue)[0];
+    const breakdown = [...regional].sort((a, b) => b.weight - a.weight)
+      .map(r => `• ${r.region}: ${Math.round(r.weight * 100)}% share · +${r.growth_pct}% growth · Top: ${r.top_segment}`).join('\n');
+    return `**${top.region}** leads with **${cr(top.revenue)} revenue** (+${top.growth_pct}% YoY, top segment: ${top.top_segment}).\n\n**Regional Breakdown (24M):**\n${breakdown}\n\nTotal units ordered across all regions: **${fmt(regional.reduce((s, r) => s + r.total_units, 0))}**.`;
   }
 
   if (q.includes('inventory') || q.includes('order') || q.includes('component')) {
-    return `Based on the Q3 production plan and current component inventory, here are the **immediate purchase recommendations:**\n\n**Critical Orders (Order this week):**\n• ⚡ Electric Motors (Siemens India): 87 units · ₹33.6L · Lead: 14 days\n• 🔩 Steel Sheets (SAIL/Tata): 38.5 tons · ₹32.7L · Lead: 7 days\n• 📟 VFDs (ABB India): 42 units · ₹20.9L · Lead: 12 days\n\n**Standard Orders:**\n• Bearings (SKF India): 430 units · ₹19.8L · Lead: 5 days\n• Electrical Panels (Schneider): 56 units · ₹6.7L · Lead: 10 days\n• Solenoid Valves (Parker): 145 units · ₹9.9L · Lead: 6 days\n\n**Total Purchase Value: ₹1.24 Cr**\n\nConsolidating the steel order across all models could qualify for 6.2% bulk discount, saving approximately ₹4.8L.`;
+    const toOrder = components.filter(c => c.reorder_needed)
+      .map(c => ({ ...c, suggested: suggestedPurchase(c) }))
+      .filter(c => c.suggested > 0)
+      .sort((a, b) => b.suggested * b.unit_cost - a.suggested * a.unit_cost);
+    if (toOrder.length === 0) return `No components currently need reordering — every tracked component is at or above its safe-stock buffer.`;
+    const totalValue = toOrder.reduce((s, c) => s + c.suggested * c.unit_cost, 0);
+    const critical = toOrder.filter(c => c.status.toLowerCase().includes('critical'));
+    return `Based on live component inventory, here are the **purchase recommendations**:\n\n**${critical.length ? 'Critical' : 'Priority'} Orders (place this week):**\n${toOrder.slice(0, 6).map(c => `• ${c.name} (${c.supplier}): ${c.suggested} ${c.unit} · ${cr(c.suggested * c.unit_cost)} · lead ${c.lead_time_days} days · ${c.days_of_supply}d of supply left`).join('\n')}\n\nTotal suggested purchase value: **${cr(totalValue)}**.`;
   }
 
   if (q.includes('q3') || q.includes('plan') || q.includes('quarter')) {
-    const total = forecastData.slice(0, 3).reduce((s, d) => s + d.total, 0);
-    return `**Q3 FY 2026-27 Production Plan Summary (Aug–Oct 2026)**\n\n📊 **Forecast:** ${total} total units across all models\n💰 **Revenue Projection:** ₹12.84 Cr\n🎯 **Production Efficiency Target:** 87.4%\n\n**Top Models by Volume:**\n${forecastData[0] && MACHINES.slice(0, 5).map(m => `• ${m.name}: ${forecastData.slice(0, 3).reduce((s, d) => s + d[m.id], 0)} units`).join('\n')}\n\n**Key Milestones:**\n• Aug 3: Start AXS15, AXE20, D80 production runs\n• Aug 5: Begin FI180 & TW300 (long lead items)\n• Aug 24: First delivery batch — D50, HX25, FP10\n• Sep 9: FI180 completion for hospital orders\n• Oct 2: TW300 completion for textile mill delivery\n\nAll timelines are achievable with current component inventory, provided purchase orders are placed by August 3.`;
+    if (forecast.length === 0 && recommendations.length === 0) return 'No persisted forecast or production data yet. Open the Demand Forecast page to run the Prophet models first.';
+    const totalUnits = forecast.reduce((s, f) => s + f.forecast_total, 0);
+    const revenue = forecast.reduce((s, f) => s + f.forecast_total * f.unit_price, 0);
+    const inc = recommendations.filter(r => r.action === 'Increase Production');
+    const maint = recommendations.filter(r => r.action === 'Maintain');
+    const topModels = [...forecast].sort((a, b) => b.forecast_total - a.forecast_total).slice(0, 5)
+      .map(f => `• ${f.machine_name}: ${fmt(f.forecast_total)} units over ${f.months?.[0]?.month || 'next 3 months'}–${f.months?.[f.months.length - 1]?.month || ''}`).join('\n');
+    return `**Next-Quarter Production Plan (live forecast)**\n\n📊 **Forecast Volume:** ${fmt(totalUnits)} units across ${forecast.length} models\n💰 **Revenue Projection:** ${cr(revenue)}\n\n**Top Models by Volume:**\n${topModels}\n\n**Production Actions:**\n• Ramp up: ${inc.length} model${inc.length === 1 ? '' : 's'} (${inc.map(r => r.machine_code).join(', ') || 'none'})\n• Maintain: ${maint.length} model${maint.length === 1 ? '' : 's'}${maint.length ? ` (${maint.map(r => r.machine_code).join(', ')})` : ''}\n\nStart the highest-priority ramp-ups first to protect delivery against the forecast.`;
   }
 
-  if (q.includes('axs15') || q.includes('washer')) {
-    const machine = MACHINES.find(m => m.id === 'AXS15');
-    const forecast3M = forecastData.slice(0, 3).map(d => d.AXS15);
-    return `**AXS15 Washer Extractor — AI Forecast Report**\n\n📈 **3-Month Forecast:**\n• August 2026: ${forecast3M[0]} units\n• September 2026: ${forecast3M[1]} units\n• October 2026: ${forecast3M[2]} units\n\n🎯 **Forecast Confidence:** 91% (Prophet Model)\n\n**Demand Drivers:**\n• Hospital sector growth +22% YoY\n• AIIMS network procurement (3 units confirmed)\n• South India hotel expansion adding 4-6 units/month\n\n**Current Status:**\n• Stock: 12 units | In Production: 15 units\n• Recommended Production: +35 units\n• Status: 🟡 Action Required — ramp production\n\n**Unit Economics:**\n• Price: ₹${machine?.unitPrice.toLocaleString('en-IN')}\n• Production Cost: ₹${machine?.productionCost.toLocaleString('en-IN')}\n• Gross Margin: ${Math.round(((machine?.unitPrice - machine?.productionCost) / machine?.unitPrice) * 100)}%`;
+  if (q.includes('axs15') || q.includes('washer') || q.includes('forecast for')) {
+    let target = machines.find(m => m.model_code === 'AXS15') || machines.find(m => m.name && m.name.toLowerCase().includes('washer'));
+    if (q.includes('forecast for')) {
+      const words = q.replace('what is the forecast for', '').replace('forecast for', '').trim().toUpperCase().split(/\s+/)[0];
+      const found = machines.find(m => m.model_code === words || (m.name || '').toUpperCase().includes(words));
+      if (found) target = found;
+    }
+    if (!target) return `I couldn't find that machine in the database. Available models: ${machines.map(m => m.model_code).join(', ')}.`;
+    const inv = inventory.find(i => i.machine_code === target.model_code);
+    const fc = forecast.find(f => f.machine_code === target.model_code);
+    const lines = [`**${target.name} — Live Forecast Report**`];
+    if (fc) {
+      lines.push(`\n📈 **Next-Quarter Forecast:** ${fc.months.map(m => `${m.month}: ${m.predicted_qty} units`).join(' · ')}`);
+      lines.push(`🎯 **Forecast Confidence:** ${fc.confidence_pct}% (${fc.model_used})`);
+    } else {
+      lines.push(`\n📈 No persisted forecast yet — select this model on the Demand Forecast page to run the Prophet model.`);
+    }
+    if (inv) {
+      lines.push(`\n**Current Status:**\n• Stock: ${inv.current_stock} units | In Production: ${inv.in_production} units\n• Coverage: ${inv.coverage_pct}% · Status: ${inv.status}`);
+    }
+    lines.push(`\n**Unit Economics:**\n• Price: ₹${fmt(target.unit_price)}\n• Production Cost: ₹${fmt(target.production_cost)}\n• Gross Margin: ${Math.round(((target.unit_price - target.production_cost) / target.unit_price) * 100)}%`);
+    return lines.join('\n');
   }
 
   if (q.includes('segment') || q.includes('customer') || q.includes('growing')) {
-    return `**Customer Segment Growth Analysis (24M)**\n\n🏥 **Hospitals: +22% YoY** — Fastest growing segment (28% share)\nKey driver: Government hospital modernization programs, private hospital chains (Apollo, Fortis, Manipal)\n\n🏨 **Hotels: +14% YoY** — Second fastest (22% share)\nKey driver: Post-COVID hospitality recovery, new hotel openings in South & North India\n\n🔬 **Export: +22% YoY** — Highest growth rate (7% share, but rising)\nKey driver: Middle East and Southeast Asia market entry\n\n🧵 **Textile: +12% YoY** — Steady growth (10% share)\nKey driver: Apparel export industry expansion\n\n**Recommendation:** Focus Q3 sales efforts on Hospital segment — it has the highest per-unit value (₹2.9L avg) and fastest growth. Target procurement managers at Tier-2 city government hospitals where Stefab has competitive advantage on price and service.`;
+    if (segments.length === 0) return 'No customer segment data yet — import order history to enable this analysis.';
+    const sorted = [...segments].sort((a, b) => b.growth_pct - a.growth_pct);
+    const top = sorted[0];
+    const total = segments.reduce((s, x) => s + x.total_units, 0);
+    const list = sorted.map(s => `• ${s.name}: +${s.growth_pct}% YoY · ${cr(s.revenue)} revenue · ${Math.round((s.total_units / total) * 100)}% of units`).join('\n');
+    return `**Customer Segment Growth Analysis (24M)**\n\n🏆 **${top.name}: +${top.growth_pct}% YoY** — fastest-growing segment (${Math.round((top.total_units / total) * 100)}% of all units, ${cr(top.revenue)})\n\n**All Segments:**\n${list}\n\n**Recommendation:** Focus next-quarter sales on the fastest-growing segment — it offers the best demand momentum for the forecast.`;
   }
 
   if (q.includes('cost') || q.includes('saving') || q.includes('savings')) {
-    return `**Cost Savings Opportunities — AI Analysis**\n\n💰 **Total Identified Savings: ₹72L (Q3 FY 2026-27)**\n\n1. **Bulk Steel Procurement — ₹48L**\n   Consolidate Q3 steel requirements (92T) for 6.2% bulk discount from SAIL\n\n2. **Reduced Overproduction — ₹14L**\n   Better demand alignment reduces excess inventory holding costs\n\n3. **Optimized Supplier Terms — ₹7.5L**\n   Renegotiate payment terms with SKF (bearings) for 2.5% early payment discount\n\n4. **Production Scheduling — ₹2.5L**\n   Batch similar models to reduce machine changeover time by 18%\n\n**Compared to Last Quarter:**\n• Savings increased by 22.5% (from ₹58.8L to ₹72L)\n• Primary gain: D80 production optimization reduced waste by 8%\n\n**Next Action:** Approve bulk steel PO of ₹32.7L to lock in current pricing before September price revision.`;
+    const revenue = regional.reduce((s, r) => s + r.revenue, 0);
+    if (revenue === 0) return 'No order revenue in the database yet — import order history to estimate savings.';
+    const savings = revenue * 0.1;
+    const risky = inventory.filter(s => s.status === 'Critical').length;
+    const over = inventory.filter(s => s.status === 'Healthy' && s.coverage_pct > 120).length;
+    return `**Cost Savings Opportunities — live analysis**\n\n💰 **Realised Revenue (24M):** ${cr(revenue)}\n💡 **Estimated Planning Savings (≈10%):** ${cr(savings)}\n\nWhere the savings come from:\n1. **Reduced overproduction** — ${over} model${over === 1 ? ' is' : 's are'} overstocked above 120% coverage\n2. **Stockout avoidance** — ${risky} critical model${risky === 1 ? '' : 's'} at <50% coverage tie up expedite costs\n3. **Better demand alignment** — Prophet forecast vs realised orders\n\nRevisit bulk procurement and supplier terms next to lock in material-level discounts.`;
   }
 
-  return `I've analyzed your query against the current demand forecast, inventory levels, and production plan data.\n\n**Summary for: "${query}"**\n\nBased on our AI model (Prophet, 94.2% accuracy), here are the key findings relevant to your question:\n\n• **Demand Outlook:** Q3 forecast shows ${forecastData.slice(0, 3).reduce((s, d) => s + d.total, 0)} units total across all models, up from 352 units in Q2\n• **Production Status:** ${productionRecommendations.filter(r => r.action === 'Increase Production').length} models need increased production, ${productionRecommendations.filter(r => r.action === 'Maintain').length} to maintain\n• **Inventory Health:** ${inventoryStatus.filter(s => s.status === 'Critical').length} critical, ${inventoryStatus.filter(s => s.status === 'Low').length} low stock alerts\n• **Key Risk:** D80 and AXE20 stockout risk within 4 weeks without immediate action\n\nWould you like me to provide more specific analysis? Try asking about a specific machine model, region, or component.`;
+  const totalUnits = forecast.reduce((s, f) => s + f.forecast_total, 0);
+  const inc = recommendations.filter(r => r.action === 'Increase Production').length;
+  const maint = recommendations.filter(r => r.action === 'Maintain').length;
+  const critical = inventory.filter(s => s.status === 'Critical').length;
+  const low = inventory.filter(s => s.status === 'Low').length;
+  return `I've analyzed your query against the **live database**. Here's the current state:\n\n**Summary for: "${query}"**\n\n• **Forecast Volume:** ${forecast.length ? `${fmt(totalUnits)} units over the next 3 months across ${forecast.length} models` : 'no persisted forecasts yet'}\n• **Production Status:** ${inc} model${inc === 1 ? '' : 's'} to ramp up, ${maint} to maintain\n• **Inventory Health:** ${critical} critical, ${low} low-stock alerts\n• **Orders in DB:** ${fmt(ctx.orderCount)}\n\nTry asking about a specific machine model, region, segment, or component for a deeper answer.`;
 }
 
 function TypingIndicator() {
@@ -85,7 +156,6 @@ function MessageBubble({ msg }) {
     if (line.startsWith('**') && line.endsWith('**') && !line.slice(2, -2).includes('**')) {
       return <p key={i} className="font-bold text-gray-900 mt-2 first:mt-0">{line.slice(2, -2)}</p>;
     }
-    // Parse inline bold
     const parts = line.split(/\*\*(.*?)\*\*/g);
     if (parts.length > 1) {
       return (
@@ -131,11 +201,12 @@ function MessageBubble({ msg }) {
 }
 
 export default function AIAssistant() {
+  const [ctx, setCtx] = useState(null);
   const [messages, setMessages] = useState([
     {
       id: 1,
       role: 'ai',
-      content: `Hello! I'm the **Stefab AI Planning Assistant**, powered by Prophet forecasting engine.\n\nI have access to:\n• 24 months of historical sales data\n• Q3 demand forecasts for all 10 machine models\n• Current inventory and production status\n• Regional and customer segment analytics\n• Component inventory and supplier data\n\nHow can I help you optimize production and demand planning today?`,
+      content: `Hello! I'm the **Stefab AI Planning Assistant**, powered by the Prophet forecasting engine.\n\nI have **live access** to:\n• Machine models and order history\n• Demand forecasts and production recommendations\n• Current inventory and component stock levels\n• Regional and customer segment analytics\n\nHow can I help you optimize production and demand planning today?`,
       time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
     }
   ]);
@@ -143,6 +214,36 @@ export default function AIAssistant() {
   const [isTyping, setIsTyping] = useState(false);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
+
+  // Load the live planning data the assistant reasons over
+  useEffect(() => {
+    (async () => {
+      try {
+        const [machinesRes, recs, inv, comps, regional, segments, forecast, counts] = await Promise.all([
+          getMachines({ per_page: 50 }),
+          getProductionRecommendations().catch(() => []),
+          getInventoryOverview().catch(() => []),
+          getComponentInventory().catch(() => []),
+          getRegionalAnalytics(24).catch(() => []),
+          getSegmentAnalytics(24).catch(() => []),
+          getForecastSummary().catch(() => []),
+          getDbRowCounts().catch(() => null),
+        ]);
+        setCtx({
+          machines: machinesRes.items || [],
+          recommendations: recs || [],
+          inventory: inv || [],
+          components: comps || [],
+          regional: regional || [],
+          segments: segments || [],
+          forecast: forecast || [],
+          orderCount: counts?.row_counts?.orders || 0,
+        });
+      } catch (e) {
+        // Non-fatal: assistant answers with whatever loaded
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -157,10 +258,11 @@ export default function AIAssistant() {
     setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: userMsg, time: now }]);
     setIsTyping(true);
 
-    await new Promise(r => setTimeout(r, 1200 + Math.random() * 800));
+    // Small delay for a natural feel while the snapshot is already in memory
+    await new Promise(r => setTimeout(r, 400 + Math.random() * 400));
     setIsTyping(false);
 
-    const response = getAIResponse(userMsg);
+    const response = ctx ? getAIResponse(userMsg, ctx) : 'Still loading live data — please try again in a moment.';
     setMessages(prev => [...prev, {
       id: Date.now() + 1,
       role: 'ai',
@@ -180,16 +282,23 @@ export default function AIAssistant() {
     setMessages([{
       id: 1,
       role: 'ai',
-      content: `Chat cleared. How can I help you with demand and production planning?`,
+      content: `Chat cleared. I'm answering from **live database data** — how can I help you with demand and production planning?`,
       time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
     }]);
   };
+
+  const accuracy = ctx?.forecast?.length
+    ? `${Math.round(ctx.forecast.reduce((s, f) => s + f.confidence_pct, 0) / ctx.forecast.length)}%`
+    : '—';
+  const lastTrained = ctx?.forecast?.length
+    ? new Date(Math.max(...ctx.forecast.map(f => new Date(f.generated_at).getTime()))).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    : '—';
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)]">
       <PageHeader
         title="AI Planning Assistant"
-        subtitle="Conversational AI powered by Prophet forecasting engine with access to all planning data"
+        subtitle="Conversational AI with live access to the planning database"
         icon={Bot}
         actions={
           <button onClick={clearChat} className="btn-secondary text-xs">
@@ -202,7 +311,6 @@ export default function AIAssistant() {
       <div className="flex-1 flex gap-5 min-h-0">
         {/* Chat Window */}
         <div className="flex-1 card flex flex-col min-h-0">
-          {/* Messages */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.map(msg => (
               <MessageBubble key={msg.id} msg={msg} />
@@ -220,7 +328,6 @@ export default function AIAssistant() {
             <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
           <div className="border-t border-gray-100 p-4">
             <div className="flex gap-3">
               <input
@@ -245,7 +352,7 @@ export default function AIAssistant() {
               </button>
             </div>
             <p className="text-xs text-gray-400 mt-2 text-center">
-              AI responses are generated from mock forecast data for demonstration purposes
+              Answers are generated from live database data (orders, inventory, forecasts)
             </p>
           </div>
         </div>
@@ -277,16 +384,16 @@ export default function AIAssistant() {
           {/* AI Status Card */}
           <div className="card p-4 bg-gradient-to-br from-navy-50 to-teal-50 border border-navy-100">
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 pulse-dot" />
+              <div className={`w-2 h-2 rounded-full ${ctx ? 'bg-emerald-500 pulse-dot' : 'bg-amber-400 pulse-dot'}`} />
               <p className="text-xs font-bold text-navy-900">AI Engine Status</p>
             </div>
             <div className="space-y-2 text-xs">
               {[
                 { label: 'Model', value: 'Prophet v2' },
-                { label: 'Accuracy', value: '94.2%' },
-                { label: 'Data Points', value: '4,320+' },
-                { label: 'Last Trained', value: 'Aug 1, 2026' },
-                { label: 'Models', value: '10 machines' },
+                { label: 'Avg Confidence', value: accuracy },
+                { label: 'Orders in DB', value: fmt(ctx?.orderCount) },
+                { label: 'Machines', value: `${ctx?.machines?.length || 0} models` },
+                { label: 'Last Forecast', value: lastTrained },
               ].map(item => (
                 <div key={item.label} className="flex justify-between">
                   <span className="text-gray-500">{item.label}</span>

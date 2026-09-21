@@ -18,6 +18,7 @@ from app.routers import (
     upload_router,
     system_router,
 )
+from app.routers.dashboard import router as dashboard_router
 
 # Configure Loguru output
 logger.remove()
@@ -62,11 +63,23 @@ app.include_router(inventory_router)
 app.include_router(forecast_router)
 app.include_router(upload_router)
 app.include_router(system_router)
+app.include_router(dashboard_router)
 
 
 @app.on_event("startup")
 async def on_startup():
+    from app.services.cache_service import flush_all_cache
+    flush_all_cache()  # Always start fresh — never serve stale cached data after restart
+    
+    # Extract just the host from DATABASE_URL for readability (hide credentials)
+    db_url = settings.DATABASE_URL
+    try:
+        db_host = db_url.split("@")[-1].split("/")[0]
+    except Exception:
+        db_host = "unknown"
+
     logger.info(f"Stefab Smart Planning API v2.0.0 initialized in [{settings.APP_ENV}] mode.")
+    logger.info(f"DATABASE HOST: {db_host}  ← confirm this is your Neon PostgreSQL host")
 
 
 @app.get("/")

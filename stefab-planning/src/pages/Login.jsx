@@ -1,13 +1,28 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Cpu } from 'lucide-react';
+import {
+  Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Cpu,
+  BarChart3, Cog, ShieldCheck as ShieldCheckAlias, Eye, EyeOff,
+  Factory, Zap,
+} from 'lucide-react';
+import laundryDrum from '../assets/laundry-drum.png';
+
+/* ------------------------------------------------------------------ */
+/*  Left rail — brand promises, matching the approved mockup           */
+/* ------------------------------------------------------------------ */
+const FEATURE_RAIL = [
+  { icon: BarChart3, title: 'Smarter Planning', desc: ['Forecast demand.', 'Optimize production.'] },
+  { icon: Cog, title: 'Higher Efficiency', desc: ['Minimize waste.', 'Maximize output.'] },
+  { icon: ShieldCheckAlias, title: 'Built for Growth', desc: ['Powering the future of', 'laundry manufacturing.'] },
+];
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -40,125 +55,252 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden">
-      {/* Background visual accents */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 bg-navy-700/40 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen flex bg-[#0a1a2f] relative overflow-hidden">
+      {/* Ambient brand glows on the dark backdrop */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 60% 50% at 8% 12%, rgba(20,184,166,0.14) 0%, rgba(0,0,0,0) 60%), radial-gradient(ellipse 55% 60% at 95% 80%, rgba(20,184,166,0.10) 0%, rgba(0,0,0,0) 60%)',
+        }}
+      />
+      {/* Diagonal light sweep — echoes the mockup's diagonal beam */}
+      <div
+        className="absolute inset-0 pointer-events-none opacity-40"
+        style={{
+          background:
+            'linear-gradient(115deg, rgba(45,212,191,0.07) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 62%, rgba(45,212,191,0.05) 100%)',
+        }}
+      />
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-teal-500 to-navy-800 flex items-center justify-center shadow-lg shadow-teal-500/20 text-white">
-            <Cpu size={24} />
-          </div>
+      {/* ================= LEFT — brand rail + form column ================= */}
+      <div className="flex-1 flex flex-col lg:flex-row items-center justify-center gap-10 px-6 py-10 sm:px-10 lg:px-14 relative z-10">
+        {/* --- Brand rail (desktop only) --- */}
+        <div className="hidden xl:flex flex-col h-full pt-8 pb-6 justify-between max-w-[230px] self-stretch">
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">STEFAB</h1>
-            <p className="text-[10px] text-teal-400 font-semibold tracking-wider uppercase">Smart Demand & Production Planning</p>
+            {/* Logo */}
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-teal-500 to-navy-700 flex items-center justify-center shadow-lg shadow-teal-500/25 text-white flex-shrink-0">
+                <Cpu size={24} />
+              </div>
+              <div>
+                <h1 className="text-2xl font-bold text-white tracking-tight leading-none">STEFAB</h1>
+                <p className="text-[10px] text-teal-400 font-semibold tracking-wider uppercase mt-1.5">
+                  Smart Demand &amp; Production Planning
+                </p>
+              </div>
+            </div>
+
+            {/* Feature promises */}
+            <div className="mt-16 space-y-9">
+              {FEATURE_RAIL.map(({ icon: Icon, title, desc }) => (
+                <div key={title} className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-full bg-white/5 border border-teal-400/20 flex items-center justify-center flex-shrink-0">
+                    <Icon size={17} className="text-teal-400" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-white">{title}</p>
+                    {desc.map((line) => (
+                      <p key={line} className="text-[11px] text-slate-400 mt-0.5 leading-snug">{line}</p>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Handwritten tagline */}
+          <div className="mt-12 select-none">
+            <p
+              className="text-2xl leading-tight text-teal-100/90"
+              style={{ fontFamily: "'Segoe Script', 'Brush Script MT', cursive", transform: 'rotate(-4deg)' }}
+            >
+              Better Planning.<br />Cleaner Tomorrow.
+            </p>
+            <div className="w-40 h-px mt-3" style={{ background: 'linear-gradient(90deg, rgba(45,212,191,0.6), transparent)' }} />
           </div>
         </div>
-        <h2 className="text-center text-sm text-slate-400 font-medium mb-6">
-          Sign in to your enterprise planning portal
-        </h2>
+
+        {/* --- Login card --- */}
+        <div className="w-full max-w-md">
+          {/* Mobile-only logo (rail is hidden on small screens) */}
+          <div className="flex xl:hidden items-center justify-center gap-3 mb-8">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-navy-700 flex items-center justify-center shadow-lg shadow-teal-500/25 text-white">
+              <Cpu size={22} />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-white tracking-tight leading-none">STEFAB</h1>
+              <p className="text-[9px] text-teal-400 font-semibold tracking-wider uppercase mt-1">
+                Smart Demand &amp; Production Planning
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white py-9 px-7 sm:px-9 shadow-2xl shadow-black/40 rounded-2xl">
+            <h2 className="text-3xl font-bold text-navy-900 tracking-tight">Welcome Back</h2>
+            <p className="text-sm text-slate-400 mt-1 mb-7">Sign in to your planning portal</p>
+
+            <form className="space-y-4" onSubmit={handleSubmit}>
+              {error && (
+                <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
+                  <AlertCircle size={16} className="text-red-600 flex-shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Company Email</label>
+                <div className="relative rounded-xl">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Mail size={16} />
+                  </div>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@stefab.in"
+                    className="block w-full pl-10 pr-3.5 py-3 border border-slate-200 rounded-xl text-sm placeholder-slate-400 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 text-slate-900 transition"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+                <div className="relative rounded-xl">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock size={16} />
+                  </div>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="block w-full pl-10 pr-11 py-3 border border-slate-200 rounded-xl text-sm placeholder-slate-400 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 text-slate-900 transition"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 transition"
+                    tabIndex={-1}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-3">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full flex items-center justify-center gap-2 py-3.5 px-4 border border-transparent rounded-xl shadow-lg shadow-teal-500/25 text-sm font-semibold text-white bg-gradient-to-r from-teal-600 to-navy-800 hover:from-teal-500 hover:to-navy-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 transition-all duration-150 cursor-pointer"
+                >
+                  {submitting ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Logging In...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Log In</span>
+                      <ArrowRight size={15} />
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Quick Login Presets for testing */}
+            <div className="mt-7 pt-6 border-t border-slate-100">
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center mb-3">
+                Demo Credentials (Click to Fill)
+              </p>
+              <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill('admin@stefab.in', 'Admin@Stefab2026!')}
+                  className="p-2.5 text-left bg-slate-50 hover:bg-teal-50 hover:border-teal-200 border border-slate-200 rounded-lg text-slate-700 transition"
+                >
+                  <div className="font-semibold text-navy-900">Admin</div>
+                  <div className="text-[10px] text-slate-500 truncate">admin@stefab.in</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill('production@stefab.in', 'Production@2026!')}
+                  className="p-2.5 text-left bg-slate-50 hover:bg-teal-50 hover:border-teal-200 border border-slate-200 rounded-lg text-slate-700 transition"
+                >
+                  <div className="font-semibold text-navy-900">Production Mgr</div>
+                  <div className="text-[10px] text-slate-500 truncate">production@stefab.in</div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer: prototype tag + security note */}
+          <div className="mt-6 flex flex-col items-center gap-2.5">
+            <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-400/10 border border-amber-400/30 rounded-full">
+              <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+              <span className="text-[11px] font-semibold text-amber-300">Prototype / Proof of Concept</span>
+            </div>
+            <p className="text-xs text-slate-500 flex items-center justify-center gap-1.5">
+              <ShieldCheck size={13} className="text-teal-500" />
+              Enterprise PostgreSQL &amp; JWT Protected API
+            </p>
+          </div>
+        </div>
       </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
-        <div className="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 border border-slate-100">
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            {error && (
-              <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
-                <AlertCircle size={16} className="text-red-600 flex-shrink-0 mt-0.5" />
-                <span>{error}</span>
+      {/* ================= RIGHT — machine photo panel ================= */}
+      <div className="hidden lg:flex lg:w-[46%] xl:w-[44%] relative overflow-hidden bg-[#0d1626]">
+        {/* Photo fills the panel; edges darkened so it merges with the backdrop */}
+        <img
+          src={laundryDrum}
+          alt="Industrial washer-extractor mid-cycle with brightly colored fabric"
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ filter: 'brightness(0.92)' }}
+          draggable="false"
+        />
+        {/* Left-edge blend into the dark backdrop + legibility gradient */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(to right, #0a1a2f 0%, rgba(10,26,47,0.55) 14%, rgba(10,26,47,0) 38%), linear-gradient(to top, rgba(7,16,30,0.9) 0%, rgba(7,16,30,0.25) 34%, rgba(7,16,30,0) 55%)',
+          }}
+        />
+
+        {/* Overlay copy block */}
+        <div className="absolute inset-x-0 bottom-0 px-10 pb-9">
+          <p className="text-[11px] font-bold uppercase tracking-[0.3em] text-teal-400 mb-2">Stefab</p>
+          <h2 className="text-3xl xl:text-4xl font-extrabold text-white leading-tight tracking-tight">
+            Industrial Laundry
+            <br />
+            <span className="text-teal-400">Reimagined</span>
+          </h2>
+          <p className="text-sm text-slate-300 mt-3 leading-relaxed">
+            Data-driven planning. Greater efficiency.
+            <br />
+            A cleaner, brighter future.
+          </p>
+
+          {/* Mini feature strip */}
+          <div className="flex items-center gap-5 mt-7 pt-5 border-t border-white/10">
+            {[
+              { icon: Factory, label: ['Heavy-Duty', 'Industrial Laundry'] },
+              { icon: ShieldCheck, label: ['Precision', 'Extractor'] },
+              { icon: Zap, label: ['Stefanine', 'Series'] },
+            ].map(({ icon: Icon, label }) => (
+              <div key={label[0]} className="flex items-center gap-2.5">
+                <Icon size={20} className="text-teal-400 flex-shrink-0" />
+                <p className="text-[11px] text-slate-300 leading-tight">
+                  {label[0]}<br />{label[1]}
+                </p>
               </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Company Email
-              </label>
-              <div className="relative rounded-xl shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Mail size={16} />
-                </div>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@stefab.in"
-                  className="block w-full pl-10 pr-3.5 py-2.5 border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-navy-900 focus:border-navy-900 text-slate-900"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password
-              </label>
-              <div className="relative rounded-xl shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Lock size={16} />
-                </div>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="block w-full pl-10 pr-3.5 py-2.5 border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-navy-900 focus:border-navy-900 text-slate-900"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 border border-transparent rounded-xl shadow-sm text-xs font-semibold text-white bg-navy-900 hover:bg-navy-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-navy-900 disabled:opacity-50 transition-all duration-150 cursor-pointer"
-              >
-                {submitting ? (
-                  <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Sign In to System</span>
-                    <ArrowRight size={14} />
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-
-          {/* Quick Login Presets for testing */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center mb-2.5">
-              Demo Credentials (Click to Fill)
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <button
-                type="button"
-                onClick={() => handleQuickFill('admin@stefab.in', 'Admin@Stefab2026!')}
-                className="p-2 text-left bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-slate-700 transition"
-              >
-                <div className="font-semibold text-navy-900">Admin</div>
-                <div className="text-[10px] text-slate-500 truncate">admin@stefab.in</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill('production@stefab.in', 'Production@2026!')}
-                className="p-2 text-left bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-slate-700 transition"
-              >
-                <div className="font-semibold text-navy-900">Production Mgr</div>
-                <div className="text-[10px] text-slate-500 truncate">production@stefab.in</div>
-              </button>
-            </div>
+            ))}
           </div>
         </div>
-
-        <p className="text-center text-xs text-slate-500 mt-6 flex items-center justify-center gap-1.5">
-          <ShieldCheck size={14} className="text-teal-400" />
-          Enterprise PostgreSQL & JWT Protected API
-        </p>
       </div>
     </div>
   );

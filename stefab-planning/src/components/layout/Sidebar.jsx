@@ -2,7 +2,9 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   LayoutDashboard, TrendingUp, Factory, Package,
-  BarChart3, Bot, FileText, Settings, ChevronRight,
+  // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+  // BarChart3, Bot,
+  FileText, Settings, ChevronRight,
   Layers, Activity, Upload, LogOut, UserCircle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -16,13 +18,15 @@ export default function Sidebar({ isOpen }) {
     { to: '/demand-forecast', label: 'Demand Forecast', icon: TrendingUp },
     { to: '/production-planning', label: 'Production Planning', icon: Factory },
     { to: '/inventory-planning', label: 'Inventory Planning', icon: Package },
-    { to: '/analytics', label: 'Analytics', icon: BarChart3, children: [
-      { to: '/regional-analytics', label: 'Regional Analytics' },
-      { to: '/customer-segments', label: 'Customer Segments' },
-      { to: '/model-comparison', label: 'AI Model Comparison' },
-    ]},
+    // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+    // { to: '/analytics', label: 'Analytics', icon: BarChart3, children: [
+    //   { to: '/regional-analytics', label: 'Regional Analytics' },
+    //   { to: '/customer-segments', label: 'Customer Segments' },
+    //   { to: '/model-comparison', label: 'AI Model Comparison' },
+    // ]},
     { to: '/ai-insights', label: 'AI Insights', icon: Activity },
-    { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
+    // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
+    // { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
     { to: '/import', label: 'Data Import', icon: Upload, roles: ['admin', 'production_manager'] },
     { to: '/reports', label: 'Reports', icon: FileText },
     { to: '/system-status', label: 'System Status', icon: Activity, roles: ['admin'] },

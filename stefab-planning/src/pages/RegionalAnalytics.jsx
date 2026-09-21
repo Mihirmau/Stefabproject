@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis
 } from 'recharts';
-import { MapPin, BarChart3 } from 'lucide-react';
-import { regionalData, regionBarData, MACHINES, REGIONS } from '../data/mockData';
-import { PageHeader, CustomTooltip } from '../components/ui';
+import { MapPin, Database, AlertTriangle } from 'lucide-react';
+import { getRegionalAnalytics } from '../api/orders';
+import { PageHeader } from '../components/ui';
 
 const REGION_SVG = {
   'North India': { x: 230, y: 110, color: '#0F4C81' },
@@ -24,21 +24,72 @@ const REGION_PATHS = {
 };
 
 export default function RegionalAnalytics() {
+  const [regionalData, setRegionalData] = useState([]);
   const [activeRegion, setActiveRegion] = useState(null);
   const [view, setView] = useState('map');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getRegionalAnalytics(24);
+      setRegionalData(res || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load regional analytics.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchData(); }, []);
 
   const hoveredData = activeRegion ? regionalData.find(r => r.region === activeRegion) : null;
 
-  const radarData = REGIONS.slice(0, 4).map(r => {
-    const rd = regionalData.find(d => d.region === r);
-    return { region: rd.shortName, Demand: rd.totalOrders, Growth: rd.growth * 10, Forecast: rd.forecastDemand };
-  });
+  const barData = regionalData.map(r => ({
+    region: r.short_name,
+    Units: r.total_units,
+    'Q3 Forecast': r.forecast_demand,
+  }));
+
+  // Radar compares each region's relative demand/forecast profile (share of max)
+  const maxUnits = Math.max(1, ...regionalData.map(r => r.total_units));
+  const maxForecast = Math.max(1, ...regionalData.map(r => r.forecast_demand));
+  const radarData = regionalData.map(r => ({
+    region: r.short_name,
+    'Demand (rel)': Math.round((r.total_units / maxUnits) * 100),
+    'Forecast (rel)': Math.round((r.forecast_demand / maxForecast) * 100),
+  }));
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-64">
+        <div className="text-center">
+          <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
+          <p className="text-gray-600 font-medium">Loading regional analytics from Neon PostgreSQL…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && regionalData.length === 0) {
+    return (
+      <div className="flex items-center justify-center min-h-64">
+        <div className="text-center bg-red-50 border border-red-200 rounded-xl p-8 max-w-md">
+          <AlertTriangle size={40} className="mx-auto mb-3 text-red-500" />
+          <h3 className="font-bold text-red-700 mb-2">Failed to load regional data</h3>
+          <p className="text-red-600 text-sm mb-4">{error}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
       <PageHeader
         title="Regional Analytics"
-        subtitle="Demand distribution and revenue performance across Indian regions and export markets"
+        subtitle="Live demand distribution and revenue performance across Indian regions and export markets"
         icon={MapPin}
         actions={
           <div className="flex gap-2">
@@ -81,12 +132,12 @@ export default function RegionalAnalytics() {
               className="w-8 h-8 rounded-lg mb-2 flex items-center justify-center text-white text-xs font-bold"
               style={{ backgroundColor: REGION_SVG[r.region]?.color }}
             >
-              {r.shortName[0]}
+              {r.short_name[0]}
             </div>
-            <p className="font-bold text-lg text-gray-900">{r.totalOrders}</p>
-            <p className="text-xs font-semibold text-gray-700 mb-1">{r.shortName}</p>
-            <p className="text-xs text-emerald-600 font-semibold">+{r.growth}% YoY</p>
-            <p className="text-xs text-gray-400 mt-1 truncate">{r.topSegment}</p>
+            <p className="font-bold text-lg text-gray-900">{r.total_units}</p>
+            <p className="text-xs font-semibold text-gray-700 mb-1">{r.short_name}</p>
+            <p className="text-xs text-emerald-600 font-semibold">+{r.growth_pct}% YoY</p>
+            <p className="text-xs text-gray-400 mt-1 truncate">{r.top_segment}</p>
           </motion.div>
         ))}
       </div>
@@ -133,7 +184,6 @@ export default function RegionalAnalytics() {
                           onClick={() => setActiveRegion(activeRegion === region ? null : region)}
                           style={{ filter: isActive ? 'drop-shadow(0 4px 8px rgba(0,0,0,0.2))' : 'none' }}
                         />
-                        {/* Label */}
                         <text
                           x={REGION_SVG[region]?.x}
                           y={REGION_SVG[region]?.y + 5}
@@ -143,7 +193,7 @@ export default function RegionalAnalytics() {
                           fill="white"
                           className="pointer-events-none"
                         >
-                          {rd?.shortName}
+                          {rd?.short_name}
                         </text>
                         <text
                           x={REGION_SVG[region]?.x}
@@ -154,7 +204,7 @@ export default function RegionalAnalytics() {
                           fillOpacity="0.9"
                           className="pointer-events-none"
                         >
-                          {rd?.totalOrders} units
+                          {rd?.total_units} units
                         </text>
                       </g>
                     );
@@ -175,7 +225,7 @@ export default function RegionalAnalytics() {
                           style={{ filter: isActive ? 'drop-shadow(0 4px 8px rgba(0,0,0,0.2))' : 'none' }}
                         />
                         <text x="470" y="88" textAnchor="middle" fontSize="10" fontWeight="700" fill="white" className="pointer-events-none">Export</text>
-                        <text x="470" y="101" textAnchor="middle" fontSize="9" fill="white" fillOpacity="0.9" className="pointer-events-none">{exp?.totalOrders} units</text>
+                        <text x="470" y="101" textAnchor="middle" fontSize="9" fill="white" fillOpacity="0.9" className="pointer-events-none">{exp?.total_units} units</text>
                       </g>
                     );
                   })()}
@@ -184,7 +234,7 @@ export default function RegionalAnalytics() {
                   {regionalData.map((r, i) => (
                     <g key={r.region} transform={`translate(10, ${360 + i * 14})`}>
                       <rect width="10" height="10" rx="2" fill={REGION_SVG[r.region]?.color} />
-                      <text x="14" y="9" fontSize="9" fill="#64748b">{r.shortName}: {Math.round(r.weight * 100)}%</text>
+                      <text x="14" y="9" fontSize="9" fill="#64748b">{r.short_name}: {Math.round(r.weight * 100)}% share</text>
                     </g>
                   ))}
                 </svg>
@@ -198,18 +248,17 @@ export default function RegionalAnalytics() {
               animate={{ opacity: 1 }}
               className="card p-5"
             >
-              <h2 className="section-title mb-1">Regional Demand by Machine Model</h2>
-              <p className="text-xs text-gray-500 mb-4">Units ordered in last 3 months, stacked by region</p>
+              <h2 className="section-title mb-1">Regional Units vs. Q3 Forecast</h2>
+              <p className="text-xs text-gray-500 mb-4">Live 24-month order volume against the forecasted next-quarter demand</p>
               <ResponsiveContainer width="100%" height={360}>
-                <BarChart data={regionBarData} margin={{ top: 0, right: 10, left: -10, bottom: 20 }}>
+                <BarChart data={barData} margin={{ top: 0, right: 10, left: -10, bottom: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} angle={-30} textAnchor="end" />
+                  <XAxis dataKey="region" tick={{ fontSize: 11, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                   <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                   <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12, border: '1px solid #e2e8f0' }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  {['North', 'South', 'East', 'West', 'Export'].map((r, i) => (
-                    <Bar key={r} dataKey={r} stackId="a" fill={Object.values(REGION_SVG)[i]?.color} name={r} radius={i === 4 ? [4, 4, 0, 0] : [0, 0, 0, 0]} />
-                  ))}
+                  <Bar dataKey="Units" fill="#0F4C81" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Q3 Forecast" fill="#14B8A6" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </motion.div>
@@ -221,14 +270,14 @@ export default function RegionalAnalytics() {
               animate={{ opacity: 1 }}
               className="card p-5"
             >
-              <h2 className="section-title mb-4">Regional Performance Radar</h2>
+              <h2 className="section-title mb-4">Regional Demand Radar (relative share)</h2>
               <ResponsiveContainer width="100%" height={360}>
                 <RadarChart data={radarData}>
                   <PolarGrid stroke="#e2e8f0" />
                   <PolarAngleAxis dataKey="region" tick={{ fontSize: 12, fill: '#64748b', fontWeight: 600 }} />
                   <PolarRadiusAxis angle={30} tick={{ fontSize: 9, fill: '#94a3b8' }} />
-                  <Radar name="Demand (units)" dataKey="Demand" stroke="#0F4C81" fill="#0F4C81" fillOpacity={0.2} strokeWidth={2} />
-                  <Radar name="Growth (×10)" dataKey="Growth" stroke="#14B8A6" fill="#14B8A6" fillOpacity={0.15} strokeWidth={2} />
+                  <Radar name="Demand (rel)" dataKey="Demand (rel)" stroke="#0F4C81" fill="#0F4C81" fillOpacity={0.2} strokeWidth={2} />
+                  <Radar name="Forecast (rel)" dataKey="Forecast (rel)" stroke="#14B8A6" fill="#14B8A6" fillOpacity={0.15} strokeWidth={2} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
                 </RadarChart>
@@ -247,17 +296,18 @@ export default function RegionalAnalytics() {
               className="card p-5"
             >
               <div
-                className="w-full h-2 rounded-t-lg mb-4 -mt-5 -mx-5 px-5"
+                className="w-full rounded-t-lg mb-4"
                 style={{ backgroundColor: REGION_SVG[hoveredData.region]?.color, marginTop: -20, marginLeft: -20, marginRight: -20, width: 'calc(100% + 40px)', borderRadius: '12px 12px 0 0', height: 4 }}
               />
               <h3 className="font-bold text-gray-900 text-lg mb-4">{hoveredData.region}</h3>
               <div className="space-y-3">
                 {[
-                  { label: 'Total Orders (24M)', value: `${hoveredData.totalOrders} units` },
+                  { label: 'Total Orders (24M)', value: `${hoveredData.total_orders} orders` },
+                  { label: 'Total Units (24M)', value: `${hoveredData.total_units} units` },
                   { label: 'Revenue (24M)', value: `₹${(hoveredData.revenue / 10000000).toFixed(1)} Cr` },
-                  { label: 'YoY Growth', value: `+${hoveredData.growth}%` },
-                  { label: 'Top Segment', value: hoveredData.topSegment },
-                  { label: 'Q3 Forecast', value: `${hoveredData.forecastDemand} units` },
+                  { label: 'YoY Growth', value: `+${hoveredData.growth_pct}%` },
+                  { label: 'Top Segment', value: hoveredData.top_segment },
+                  { label: 'Q3 Forecast', value: `${hoveredData.forecast_demand} units` },
                   { label: 'Market Share', value: `${Math.round(hoveredData.weight * 100)}%` },
                 ].map(m => (
                   <div key={m.label} className="flex justify-between text-sm border-b border-gray-50 pb-2">
@@ -290,17 +340,17 @@ export default function RegionalAnalytics() {
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between text-sm">
-                      <span className="font-medium text-gray-800">{r.shortName}</span>
-                      <span className="text-gray-600 font-semibold">{r.totalOrders} units</span>
+                      <span className="font-medium text-gray-800">{r.short_name}</span>
+                      <span className="text-gray-600 font-semibold">{r.total_units} units</span>
                     </div>
                     <div className="mt-1 w-full bg-gray-100 rounded-full h-1">
                       <div
                         className="h-1 rounded-full transition-all duration-700"
-                        style={{ width: `${r.weight * 100}%`, backgroundColor: REGION_SVG[r.region]?.color }}
+                        style={{ width: `${Math.round(r.weight * 100)}%`, backgroundColor: REGION_SVG[r.region]?.color }}
                       />
                     </div>
                   </div>
-                  <span className="text-xs text-emerald-600 font-semibold flex-shrink-0">+{r.growth}%</span>
+                  <span className="text-xs text-emerald-600 font-semibold flex-shrink-0">+{r.growth_pct}%</span>
                 </div>
               ))}
             </div>
