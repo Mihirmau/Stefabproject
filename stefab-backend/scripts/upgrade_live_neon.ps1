@@ -26,7 +26,7 @@ param(
   [string]$ConfirmToken,
   [string]$RehearsalContainer = "stefab-neon-rehearsal",
   [int]$RehearsalPort = 0, # 0 = pick a free host port automatically
-  [string]$PostgresImage = "postgres:16-alpine"
+  [string]$PostgresImage = "postgres:18-alpine"
 )
 
 # Native tools (alembic, pg_dump, psql, docker) log to stderr, which PowerShell
@@ -132,7 +132,7 @@ function Assert-Same($before, $after, $label) {
 if (-not $LiveDatabaseUrl) { Fail "no live database URL" 'set $env:STEFAB_LIVE_DATABASE_URL' }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Fail "docker not found on PATH" }
 if (-not $script:HasPsql -or -not $script:HasDump) {
-  Write-Host "using the $PostgresImage image for pg_dump/psql (no host client tools)" -ForegroundColor DarkGray
+  Write-Host "using the $PostgresImage image for pg_dump/psql (no host client tools; it must match the server major version)" -ForegroundColor DarkGray
 }
 $dbName = if ($LiveDatabaseUrl -match '/([^/?]+)(\?|$)') { $Matches[1] } else { "database" }
 
@@ -175,18 +175,29 @@ $portMap = if ($RehearsalPort -gt 0) { "127.0.0.1:${RehearsalPort}:5432" } else 
   -e POSTGRES_DB=stefab_rehearsal -p $portMap $PostgresImage | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "could not start rehearsal container" "is Docker running?" }
 
+# pg_isready also answers during initdb, so only accept a real query.
 $ready = $false
-for ($i = 0; $i -lt 30; $i++) {
+for ($i = 0; $i -lt 45; $i++) {
   Start-Sleep 2
-  & docker exec $RehearsalContainer pg_isready -U postgres -d stefab_rehearsal *> $null
+  & docker exec $RehearsalContainer psql -U postgres -d stefab_rehearsal -c "SELECT 1" *> $null
   if ($LASTEXITCODE -eq 0) { $ready = $true; break }
 }
 if (-not $ready) { & docker rm -f $RehearsalContainer | Out-Null; Fail "rehearsal DB not ready" "live untouched" }
 
 & docker cp $backup "${RehearsalContainer}:/tmp/pre_upgrade.dump" | Out-Null
-& docker exec $RehearsalContainer pg_restore -U postgres -d stefab_rehearsal `
-  --no-owner --no-privileges /tmp/pre_upgrade.dump *> $null
-if ($LASTEXITCODE -ne 0) { & docker rm -f $RehearsalContainer | Out-Null; Fail "restore into rehearsal failed" "live untouched" }
+$restored = $false
+for ($try = 1; $try -le 3; $try++) {
+  & docker exec $RehearsalContainer pg_restore -U postgres -d stefab_rehearsal `
+    --no-owner --no-privileges /tmp/pre_upgrade.dump *> $null
+  if ($LASTEXITCODE -eq 0) { $restored = $true; break }
+  Start-Sleep 5
+}
+if (-not $restored) {
+  & docker exec $RehearsalContainer pg_restore -U postgres -d stefab_rehearsal `
+    --no-owner --no-privileges /tmp/pre_upgrade.dump 2>&1 | Select-Object -Last 5 | Write-Host
+  & docker rm -f $RehearsalContainer | Out-Null
+  Fail "restore into rehearsal failed" "live untouched"
+}
 
 if ($RehearsalPort -le 0) {
   $mapping = (& docker port $RehearsalContainer 5432/tcp | Select-Object -First 1)

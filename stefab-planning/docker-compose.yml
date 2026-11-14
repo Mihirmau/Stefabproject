@@ -54,8 +54,10 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-stefab_app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-stefab}
-      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-stefab_app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-stefab}
+      # Points at the bundled postgres service unless APP_DATABASE_URL is set
+      # in .env (used to run the app against an external database such as Neon).
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-stefab_app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-stefab}}
+      MIGRATION_DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-stefab_app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-stefab}}
       DB_SSLMODE: disable
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       ALGORITHM: ${ALGORITHM:-HS256}

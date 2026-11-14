@@ -163,3 +163,19 @@ with branch scoping, because those rows are meaningless without branches.
 
 A restore from the pre-upgrade dump remains the supported rollback for live; the
 downgrade path exists so a rollback is possible without one.
+
+### Running the app against an external database (Neon)
+
+`docker-compose.yml` defaults the backend to the bundled `db` service. To run the
+same stack against an external PostgreSQL (Neon), add to `stefab-planning/.env`:
+
+```
+APP_DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+```
+
+then `docker compose up -d backend`. The value is used for both `DATABASE_URL`
+and `MIGRATION_DATABASE_URL`; leave it unset to keep the local database.
+
+Note: Neon runs PostgreSQL 18, so `upgrade_live_neon.ps1` uses `postgres:18-alpine`
+as its client/rehearsal image. A client older than the server major version
+refuses to dump (`aborting because of server version mismatch`).
