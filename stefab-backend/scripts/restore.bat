@@ -20,8 +20,11 @@ if not exist "%BACKUP_FILE%" (
     exit /b 1
 )
 
+if "%DATABASE_URL%"=="" if not "%MIGRATION_DATABASE_URL%"=="" set DATABASE_URL=%MIGRATION_DATABASE_URL%
 if "%DATABASE_URL%"=="" (
-    set DATABASE_URL=postgresql://stefab_user:stefab_password_2026@localhost:5432/stefab_planning
+    echo ERROR: Set DATABASE_URL or MIGRATION_DATABASE_URL before restoring.
+    pause
+    exit /b 1
 )
 
 echo ==============================================================================

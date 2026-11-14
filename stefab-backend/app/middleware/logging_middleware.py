@@ -1,11 +1,13 @@
 import time
 import traceback
+import uuid
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 from loguru import logger
 from app.database import SessionLocal
 from app.models.audit import ErrorLog
+from app.utils.request_context import request_id_var
 
 
 class StructuredLoggingMiddleware(BaseHTTPMiddleware):
@@ -19,8 +21,13 @@ class StructuredLoggingMiddleware(BaseHTTPMiddleware):
         method = request.method
         url_path = request.url.path
 
+        incoming = request.headers.get("X-Request-ID")
+        request_id = incoming if incoming and len(incoming) <= 64 else uuid.uuid4().hex
+        token = request_id_var.set(request_id)
+
         try:
             response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
             duration_ms = round((time.time() - start_time) * 1000, 2)
             status_code = response.status_code
 
@@ -55,3 +62,5 @@ class StructuredLoggingMiddleware(BaseHTTPMiddleware):
                 logger.error(f"Failed to record exception to database error_logs: {db_err}")
 
             raise exc
+        finally:
+            request_id_var.reset(token)

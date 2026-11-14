@@ -7,10 +7,10 @@ from loguru import logger
 def train_and_forecast_rf(
     historical_points: List[Dict],
     forecast_months: int = 5
-) -> Tuple[List[Dict], float, float]:
+) -> Tuple[List[Dict], float, float, str]:
     """
     Train Random Forest Regressor on time-series lag features.
-    Returns: (forecast_points, mape_score, confidence_pct)
+    Returns: (forecast_points, mape_score, confidence_pct, model_label)
     """
     try:
         from sklearn.ensemble import RandomForestRegressor
@@ -60,7 +60,7 @@ def train_and_forecast_rf(
 
         result_points = []
         for i in range(forecast_months):
-            future_dt = last_dt + pd.DateOffset(months=i+1)
+            future_dt = last_dt + pd.DateOffset(months=i + 1)
             future_features = pd.DataFrame([{
                 "month": future_dt.month,
                 "year": future_dt.year,
@@ -85,9 +85,10 @@ def train_and_forecast_rf(
             cur_lag1 = pred_qty
 
         confidence_pct = max(65.0, min(97.0, round(100.0 - mape, 1)))
-        return result_points, round(mape, 2), confidence_pct
+        return result_points, round(mape, 2), confidence_pct, "Random Forest Regressor"
 
     except Exception as e:
         logger.warning(f"Random Forest training fallback: {e}")
         from app.ml.prophet_model import fallback_extrapolation
-        return fallback_extrapolation(historical_points, forecast_months)
+        points, mape, conf = fallback_extrapolation(historical_points, forecast_months)
+        return points, mape, conf, "Statistical Baseline"

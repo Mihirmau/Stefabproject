@@ -14,9 +14,12 @@ set BACKUP_FILE=%BACKUP_DIR%\stefab_db_backup_%TIMESTAMP%.sql
 
 echo [%DATE% %TIME%] Starting Stefab Database Backup...
 
-REM Default connection string if not in environment
+REM Prefer the owner/migration URL so the dump includes every object.
+if "%DATABASE_URL%"=="" if not "%MIGRATION_DATABASE_URL%"=="" set DATABASE_URL=%MIGRATION_DATABASE_URL%
 if "%DATABASE_URL%"=="" (
-    set DATABASE_URL=postgresql://stefab_user:stefab_password_2026@localhost:5432/stefab_planning
+    echo ERROR: Set DATABASE_URL or MIGRATION_DATABASE_URL before running the backup.
+    pause
+    exit /b 1
 )
 
 pg_dump "%DATABASE_URL%" --format=custom --file="%BACKUP_FILE%"

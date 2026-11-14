@@ -1,6 +1,6 @@
 from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ForecastPoint(BaseModel):
@@ -27,6 +27,7 @@ class ForecastSummaryItem(BaseModel):
     Latest persisted forecast per machine, aggregated for summary tables/charts.
     Read straight from the forecast_results table (no model re-training).
     """
+
     machine_id: int
     model_code: str
     machine_name: str
@@ -40,6 +41,8 @@ class ForecastSummaryItem(BaseModel):
     last_actual_monthly_avg: Optional[float] = None
     trend_pct: Optional[float] = None
     generated_at: Optional[datetime] = None
+    data_version: Optional[int] = None
+    is_stale: bool = False
 
 
 class ModelComparisonItem(BaseModel):
@@ -53,6 +56,33 @@ class ModelComparisonItem(BaseModel):
     status: str  # Selected, Runner-up, Available
     strengths: str
     selected_for: str
+
+
+class ForecastRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    task_id: str
+    status: str
+    trigger_source: str
+    data_version: Optional[int] = None
+    config_hash: Optional[str] = None
+    machines_total: int
+    machines_completed: int
+    machines_failed: int
+    error_details: Optional[str] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    deduplicated: bool = False
+
+
+class ForecastStatusResponse(BaseModel):
+    data_version: int
+    latest_run: Optional[ForecastRunResponse] = None
+    machines_total: int
+    machines_with_current_forecast: int
+    stale: bool
 
 
 class RetrainResponse(BaseModel):

@@ -4,13 +4,21 @@ from sqlalchemy.orm import Session, joinedload
 from math import ceil
 
 from app.database import get_db
+from app.models.audit import AuditLog
 from app.models.machine import Machine
 from app.models.category import Category
 from app.models.user import User, UserRole
 from app.schemas.machine import MachineResponse, MachineCreate, MachineUpdate, CategoryResponse
 from app.schemas.common import PaginatedResponse
+from app.services.data_version import bump_data_version, invalidate_data_cache
 from app.utils.auth import get_current_user, require_role
+from app.utils.branch_scope import BranchScope, get_branch_scope
 
+# NOTE ON BRANCH SCOPE: the machine catalogue is company-wide reference data
+# (product models, prices, lead times) shared by every branch, so these read
+# endpoints are intentionally NOT branch-filtered. Only branch-owned records
+# (orders, inventory, component stock, decisions, stock requests, imports) are
+# scoped. Writes here still record the acting user's branch on the audit trail.
 router = APIRouter(prefix="/machines", tags=["Machines"])
 
 
@@ -21,6 +29,7 @@ def list_machines(
     category_id: Optional[int] = Query(None, description="Filter by category"),
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     search: Optional[str] = Query(None, description="Search by code or name"),
+    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.PRODUCTION_MANAGER])),
     db: Session = Depends(get_db)
 ):
     """
@@ -69,7 +78,10 @@ def list_machines(
 
 
 @router.get("/categories", response_model=List[CategoryResponse])
-def list_categories(db: Session = Depends(get_db)):
+def list_categories(
+    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.PRODUCTION_MANAGER])),
+    db: Session = Depends(get_db),
+):
     """
     List all machine categories.
     """
@@ -78,7 +90,11 @@ def list_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/{machine_id}", response_model=MachineResponse)
-def get_machine_detail(machine_id: int, db: Session = Depends(get_db)):
+def get_machine_detail(
+    machine_id: int,
+    current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.PRODUCTION_MANAGER])),
+    db: Session = Depends(get_db),
+):
     """
     Get detailed machine specification by ID.
     """
@@ -104,12 +120,16 @@ def get_machine_detail(machine_id: int, db: Session = Depends(get_db)):
 @router.post("", response_model=MachineResponse, status_code=status.HTTP_201_CREATED)
 def create_machine(
     body: MachineCreate,
-    current_user: User = Depends(require_role([UserRole.ADMIN])),
+    scope: BranchScope = Depends(get_branch_scope),
     db: Session = Depends(get_db)
 ):
     """
-    Add a new machine model to the catalog (Admin only).
+    Add a new machine model to the company-wide catalog (Production Manager only).
     """
+    current_user = scope.user
+    if (current_user.role or "").lower() != UserRole.PRODUCTION_MANAGER.lower():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
+
     existing = db.query(Machine).filter(Machine.model_code == body.model_code.upper()).first()
     if existing:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Machine model code already exists")
@@ -126,6 +146,17 @@ def create_machine(
         is_active=body.is_active
     )
     db.add(machine)
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            branch_id=current_user.branch_id,
+            action="MACHINE_CREATE",
+            resource=f"machine:{machine.model_code}",
+            details=f"Created machine model {machine.model_code} — {machine.name}",
+        )
+    )
+    bump_data_version(db)
     db.commit()
+    invalidate_data_cache()
     db.refresh(machine)
     return machine

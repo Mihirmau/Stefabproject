@@ -21,8 +21,12 @@ if [ ! -f "$BACKUP_FILE" ]; then
     exit 1
 fi
 
+# Load only simple KEY=VALUE lines (JSON values such as CORS_ORIGINS must
+# not be word-split by xargs).
 if [ -f .env ]; then
-    export $(grep -v '^#' .env | xargs)
+    set -a
+    . ./.env
+    set +a
 fi
 
 echo "=============================================================================="
@@ -37,6 +41,7 @@ if [ "$CONFIRM" != "RESTORE" ]; then
 fi
 
 echo "[$(date)] Restoring database from: $BACKUP_FILE ..."
-pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$BACKUP_FILE"
+RESTORE_URL="${MIGRATION_DATABASE_URL:-$DATABASE_URL}"
+pg_restore --clean --if-exists --no-owner --dbname="$RESTORE_URL" "$BACKUP_FILE"
 
 echo "[$(date)] Database restored successfully!"

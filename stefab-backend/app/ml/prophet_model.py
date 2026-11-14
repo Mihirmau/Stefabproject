@@ -1,17 +1,20 @@
 from typing import List, Dict, Tuple
 import pandas as pd
 import numpy as np
-from datetime import datetime, date
+from datetime import datetime
 from loguru import logger
 
 
 def train_and_forecast_prophet(
     historical_points: List[Dict],  # [{'ds': '2024-08-01', 'y': 18}, ...]
     forecast_months: int = 5
-) -> Tuple[List[Dict], float, float]:
+) -> Tuple[List[Dict], float, float, str]:
     """
     Train Facebook Prophet model on historical sales data and forecast future months.
-    Returns: (forecast_points, mape_score, confidence_pct)
+    Returns: (forecast_points, mape_score, confidence_pct, model_label)
+
+    Falls back to a transparent statistical baseline when Prophet is unavailable
+    or cannot be trained reliably on the provided history.
     """
     try:
         from prophet import Prophet
@@ -73,12 +76,12 @@ def train_and_forecast_prophet(
             })
 
         confidence_pct = max(70.0, min(98.5, round(100.0 - mape, 1)))
-        return result_points, round(mape, 2), confidence_pct
+        return result_points, round(mape, 2), confidence_pct, "Prophet"
 
     except Exception as e:
-        logger.warning(f"Prophet training fallback triggered: {e}")
-        # Mathematical seasonal-trend extrapolation fallback
-        return fallback_extrapolation(historical_points, forecast_months)
+        logger.warning(f"Prophet unavailable or training failed, using statistical baseline: {e}")
+        points, mape, conf = fallback_extrapolation(historical_points, forecast_months)
+        return points, mape, conf, "Statistical Baseline"
 
 
 def fallback_extrapolation(
@@ -86,42 +89,57 @@ def fallback_extrapolation(
     forecast_months: int = 5
 ) -> Tuple[List[Dict], float, float]:
     """
-    Robust statistical baseline (linear trend + exponential smoothing + seasonality)
-    when Prophet dependencies are missing or dataset has low variance.
+    Robust statistical baseline (trend + seasonal factor) when a trained model
+    is unavailable or the dataset is too small for reliable model fitting.
     """
-    values = [float(p["y"]) for p in historical_points]
+    if historical_points:
+        df = pd.DataFrame(historical_points).copy()
+        df["ds"] = pd.to_datetime(df["ds"], errors="coerce")
+        df["y"] = pd.to_numeric(df["y"], errors="coerce").fillna(0.0)
+        df = df.dropna(subset=["ds"]).sort_values("ds")
+        values = df["y"].astype(float).tolist()
+        last_dt = pd.to_datetime(df["ds"].iloc[-1]) if not df.empty else pd.Timestamp.now().normalize()
+    else:
+        values = []
+        last_dt = pd.Timestamp.now().normalize()
+
     if not values:
         values = [10.0]
 
-    mean_val = np.mean(values)
+    mean_val = float(np.mean(values)) if values else 10.0
     trend = 0.015  # 1.5% monthly baseline growth
     if len(values) >= 6:
-        # Simple linear slope
-        x = np.arange(len(values))
-        slope, _ = np.polyfit(x, values, 1)
-        trend = slope / max(mean_val, 1)
+        x = np.arange(len(values), dtype=float)
+        slope, _ = np.polyfit(x, np.array(values, dtype=float), 1)
+        trend = float(slope / max(mean_val, 1.0))
+        # Clamp unrealistic trend from tiny/noisy series
+        trend = max(-0.25, min(0.25, trend))
 
-    last_val = values[-1]
-    seasonal_multipliers = [0.94, 0.97, 1.10, 1.17, 1.14, 0.92, 0.95]
+    last_val = float(values[-1])
+    seasonal_multipliers = [0.94, 0.97, 1.10, 1.17, 1.14, 0.92, 0.95, 1.00, 1.03, 1.08, 1.02, 0.96]
 
     result_points = []
-    current_date = datetime.now()
     for i in range(forecast_months):
-        future_month_idx = (current_date.month + i) % 12
-        seasonality = seasonal_multipliers[i % len(seasonal_multipliers)]
+        future_dt = last_dt + pd.DateOffset(months=i + 1)
+        seasonality = seasonal_multipliers[(future_dt.month - 1) % len(seasonal_multipliers)]
         growth_factor = (1 + trend) ** (i + 1)
         predicted = max(1, int(round(last_val * growth_factor * seasonality)))
-        lower = max(1, int(round(predicted * 0.88)))
+        lower = max(0, int(round(predicted * 0.88)))
         upper = max(predicted + 1, int(round(predicted * 1.12)))
 
-        month_label = f"M+{i+1}"
         result_points.append({
-            "month": month_label,
+            "month": future_dt.strftime("%b-%y"),
             "predicted_qty": predicted,
             "lower_bound": lower,
             "upper_bound": upper,
         })
 
-    mape = 5.8
-    confidence_pct = 94.2
-    return result_points, mape, confidence_pct
+    # Baseline uncertainty estimate; honest rather than optimistic.
+    if len(values) >= 6:
+        diffs = np.abs(np.diff(np.array(values, dtype=float)))
+        denom = max(float(np.mean(values)), 1.0)
+        mape = float(np.clip(np.mean(diffs) / denom * 100.0, 4.0, 25.0))
+    else:
+        mape = 12.0
+    confidence_pct = float(max(70.0, min(92.0, round(100.0 - mape, 1))))
+    return result_points, round(mape, 2), confidence_pct

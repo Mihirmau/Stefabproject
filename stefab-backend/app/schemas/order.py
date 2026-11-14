@@ -22,6 +22,9 @@ class OrderResponse(BaseModel):
     region_name: Optional[str] = None
     segment_id: int
     segment_name: Optional[str] = None
+    branch_id: Optional[int] = None
+    branch_name: Optional[str] = None
+    branch_code: Optional[str] = None
     order_date: date
     quantity: int
     unit_price_at_sale: float

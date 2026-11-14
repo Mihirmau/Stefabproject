@@ -6,6 +6,15 @@ from app.schemas.inventory import InventoryLevelResponse, InventoryUpdate, Compo
 from app.schemas.forecast import ForecastPoint, ForecastResponse, ModelComparisonItem, RetrainResponse
 from app.schemas.upload import ImportResult, ImportHistoryResponse
 from app.schemas.system import HealthResponse, SystemStatusResponse, ErrorLogResponse
+from app.schemas.operations import (
+    ProductionDecisionCreate,
+    ProductionDecisionResponse,
+    ProductionDecisionSummary,
+    StockRequestCreate,
+    StockRequestResponse,
+    ComponentEdit,
+    ActivityLogItem,
+)
 
 __all__ = [
     "PaginatedResponse",
@@ -37,4 +46,11 @@ __all__ = [
     "HealthResponse",
     "SystemStatusResponse",
     "ErrorLogResponse",
+    "ProductionDecisionCreate",
+    "ProductionDecisionResponse",
+    "ProductionDecisionSummary",
+    "StockRequestCreate",
+    "StockRequestResponse",
+    "ComponentEdit",
+    "ActivityLogItem",
 ]

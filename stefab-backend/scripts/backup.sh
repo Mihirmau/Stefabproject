@@ -21,15 +21,20 @@ mkdir -p "$BACKUP_DIR"
 echo "[$(date)] Starting Stefab PostgreSQL Database Backup..."
 
 # Extract DB credentials from .env if present
+# Load only simple KEY=VALUE lines (JSON values such as CORS_ORIGINS must
+# not be word-split by xargs).
 if [ -f .env ]; then
-    export $(grep -v '^#' .env | xargs)
+    set -a
+    . ./.env
+    set +a
 fi
 
-# Run pg_dump
-if [ -n "$DATABASE_URL" ]; then
-    pg_dump "$DATABASE_URL" --format=custom --file="$BACKUP_FILE"
+# Prefer the owner/migration URL for a complete dump.
+BACKUP_URL="${MIGRATION_DATABASE_URL:-$DATABASE_URL}"
+if [ -n "$BACKUP_URL" ]; then
+    pg_dump "$BACKUP_URL" --format=custom --file="$BACKUP_FILE"
 else
-    echo "ERROR: DATABASE_URL is not set in environment or .env file."
+    echo "ERROR: DATABASE_URL / MIGRATION_DATABASE_URL is not set."
     exit 1
 fi
 
