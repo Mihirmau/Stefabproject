@@ -67,7 +67,7 @@ export default function RegionalAnalytics() {
       <div className="flex items-center justify-center min-h-64">
         <div className="text-center">
           <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
-          <p className="text-gray-600 font-medium">Loading regional analytics from Neon PostgreSQL…</p>
+          <p className="text-gray-600 font-medium">Loading regional analytics from PostgreSQL…</p>
         </div>
       </div>
     );

@@ -50,7 +50,7 @@ export default function DebugPanel() {
     <div className="fixed bottom-4 right-4 z-50 bg-white border-2 border-navy-900 rounded-xl shadow-2xl p-4 w-64 text-xs">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-1.5 font-bold text-navy-900">
-          <Database size={14} /> Neon DB Row Counts
+          <Database size={14} /> PostgreSQL Row Counts
         </div>
         <div className="flex gap-1">
           <button onClick={fetchCounts} className="text-gray-400 hover:text-gray-600">
