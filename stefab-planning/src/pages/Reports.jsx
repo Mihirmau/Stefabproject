@@ -6,7 +6,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, PieChart, Pie, Cell
 } from 'recharts';
-import { getDashboardSummary } from '../api/dashboard';
+import { getReportSummary } from '../api/dashboard';
 import { getRegionalAnalytics } from '../api/orders';
 import { getComponentInventory, getProductionRecommendations } from '../api/inventory';
 import { getForecastSummary } from '../api/forecast';
@@ -22,67 +22,82 @@ const REPORT_SECTIONS = [
 
 // Reorder qty for a component — same live logic as the Inventory Planning page
 function suggestedPurchase(comp) {
-  const safeDays = comp.lead_time_days * 1.5;
-  const gapDays = Math.max(0, safeDays - comp.days_of_supply);
-  return Math.max(0, Math.round(gapDays * comp.avg_daily_usage));
+  const safeDays = (comp.leadTimeDays ?? comp.lead_time_days ?? 0) * 1.5;
+  const daysOfSupply = comp.daysOfSupply ?? comp.days_of_supply ?? 0;
+  const avgDaily = comp.avgDailyUsage ?? comp.avg_daily_usage ?? 0;
+  const gapDays = Math.max(0, safeDays - daysOfSupply);
+  return Math.max(0, Math.round(gapDays * avgDaily));
 }
 
 export default function Reports() {
-  const [summary, setSummary] = useState(null);        // dashboard summary
+  const [summary, setSummary] = useState(null);        // shared dashboard/report summary
   const [regional, setRegional] = useState([]);        // orders/regional
   const [components, setComponents] = useState([]);    // inventory/components
   const [recommendations, setRecommendations] = useState([]); // production/recommendations
   const [forecast, setForecast] = useState([]);        // forecast/summary
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState({ start_date: '', end_date: '' });
+
+  const fetchReport = async (filters = appliedFilters) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = {};
+      if (filters.start_date) params.start_date = filters.start_date;
+      if (filters.end_date) params.end_date = filters.end_date;
+      const [dash, reg, comps, recs, fc] = await Promise.all([
+        getReportSummary(params),
+        getRegionalAnalytics(24),
+        getComponentInventory().catch(() => []),
+        getProductionRecommendations().catch(() => []),
+        getForecastSummary().catch(() => []),
+      ]);
+      setSummary(dash);
+      setRegional(reg || []);
+      setComponents(comps || []);
+      setRecommendations(recs || []);
+      setForecast(fc || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load report data.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    (async () => {
-      try {
-        const [dash, reg, comps, recs, fc] = await Promise.all([
-          getDashboardSummary(),
-          getRegionalAnalytics(24),
-          getComponentInventory().catch(() => []),
-          getProductionRecommendations().catch(() => []),
-          getForecastSummary().catch(() => []),
-        ]);
-        setSummary(dash);
-        setRegional(reg || []);
-        setComponents(comps || []);
-        setRecommendations(recs || []);
-        setForecast(fc || []);
-      } catch (err) {
-        setError(err.message || 'Failed to load report data.');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+    fetchReport(appliedFilters);
+  }, [appliedFilters]);
 
   const handlePrint = () => window.print();
+
+  const applyDateFilters = () => setAppliedFilters({ start_date: startDate, end_date: endDate });
+  const clearDateFilters = () => { setStartDate(''); setEndDate(''); setAppliedFilters({ start_date: '', end_date: '' }); };
 
   const productionHealth = summary?.productionHealth || [];
   const stockoutModels = productionHealth.filter(h => h.status === 'critical').length;
   const overproducedModels = productionHealth.filter(h => h.status === 'overstocked').length;
 
-  const totalForecastUnits = forecast.reduce((s, f) => s + f.forecast_total, 0);
-  const forecastRevenue = forecast.reduce((s, f) => s + (f.forecast_total * f.unit_price), 0);
-  const totalRegionRevenue = regional.reduce((s, r) => s + r.revenue, 0);
+  const totalForecastUnits = forecast.reduce((s, f) => s + (f.forecast_total || 0), 0);
+  const forecastRevenue = forecast.reduce((s, f) => s + ((f.forecast_total || 0) * (f.unit_price || 0)), 0);
+  const totalRegionRevenue = regional.reduce((s, r) => s + (r.revenue || 0), 0);
 
-  const topMachines = [...forecast].sort((a, b) => b.forecast_total - a.forecast_total).slice(0, 5);
+  const topMachines = [...forecast].sort((a, b) => (b.forecast_total || 0) - (a.forecast_total || 0)).slice(0, 5);
 
   const inc = recommendations.filter(r => r.action === 'Increase Production');
   const maint = recommendations.filter(r => r.action === 'Maintain');
   const red = recommendations.filter(r => r.action === 'Reduce Production');
-  const totalRecUnits = recommendations.reduce((s, r) => s + r.recommended_production, 0);
+  const totalRecUnits = recommendations.reduce((s, r) => s + (r.recommended_production || 0), 0);
 
   const reorderComps = components
     .filter(c => c.reorder_needed)
     .map(c => ({
       name: `${c.name} (${c.supplier})`,
       qty: suggestedPurchase(c),
-      value: suggestedPurchase(c) * c.unit_cost,
-      urgent: c.status.toLowerCase().includes('critical'),
+      value: suggestedPurchase(c) * (c.unit_cost ?? c.unitCost ?? 0),
+      urgent: (c.status || '').toLowerCase().includes('critical'),
       unit: c.unit,
     }))
     .sort((a, b) => b.value - a.value)
@@ -100,8 +115,17 @@ export default function Reports() {
     color: ['#0F4C81', '#14B8A6', '#F59E0B', '#7C3AED', '#EF4444', '#059669', '#F97316'][i % 7],
   }));
 
-  const reportPeriod = monthCols.length >= 2 ? `${monthCols[0]} – ${monthCols[monthCols.length - 1]}` : 'Current quarter';
+  const reportPeriod = (appliedFilters.start_date || appliedFilters.end_date)
+    ? `${appliedFilters.start_date || '…'} to ${appliedFilters.end_date || '…'}`
+    : (monthCols.length >= 2 ? `${monthCols[0]} – ${monthCols[monthCols.length - 1]}` : 'Current quarter');
   const generatedOn = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const comparison = summary?.comparison;
+
+  const changeLabel = (change) => {
+    if (change === null || change === undefined) return 'n/a';
+    const sign = change > 0 ? '+' : '';
+    return `${sign}${change}%`;
+  };
 
   if (loading) {
     return (
@@ -121,6 +145,7 @@ export default function Reports() {
           <AlertTriangle size={40} className="mx-auto mb-3 text-red-500" />
           <h3 className="font-bold text-red-700 mb-2">Failed to load report data</h3>
           <p className="text-red-600 text-sm mb-4">{error}</p>
+          <button onClick={() => fetchReport(appliedFilters)} className="btn-secondary text-sm">Retry</button>
         </div>
       </div>
     );
@@ -130,10 +155,14 @@ export default function Reports() {
     <div>
       <PageHeader
         title="Reports"
-        subtitle="Live executive and operational reports generated from the database"
+        subtitle={`Live executive and operational reports (shared metrics with Dashboard) · Period: ${reportPeriod}`}
         icon={FileText}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input text-xs py-1.5 px-2 w-auto" aria-label="Start date" />
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input text-xs py-1.5 px-2 w-auto" aria-label="End date" />
+            <button onClick={applyDateFilters} className="btn-secondary text-xs">Apply</button>
+            {(appliedFilters.start_date || appliedFilters.end_date) && <button onClick={clearDateFilters} className="btn-secondary text-xs">Clear</button>}
             <button onClick={handlePrint} className="btn-secondary text-xs">
               <Printer size={14} />
               Print
@@ -149,6 +178,19 @@ export default function Reports() {
           </div>
         }
       />
+
+      {comparison && (
+        <div className="card p-4 mb-5 bg-gray-50/60">
+          <p className="text-xs font-semibold text-gray-700 mb-1">
+            Period comparison: {comparison.period.start}–{comparison.period.end} vs {comparison.previousPeriod.start}–{comparison.previousPeriod.end}
+          </p>
+          <p className="text-xs text-gray-600">
+            Orders {comparison.current.order_count} (prev {comparison.previous.order_count}, {changeLabel(comparison.changePct?.order_count)}) ·
+            Units {comparison.current.total_units} (prev {comparison.previous.total_units}, {changeLabel(comparison.changePct?.total_units)}) ·
+            Sales ₹{Number(comparison.current.total_sales_value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })} (prev ₹{Number(comparison.previous.total_sales_value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}, {changeLabel(comparison.changePct?.total_sales_value)})
+          </p>
+        </div>
+      )}
 
       {/* Report Navigation */}
       <div className="flex gap-2 mb-5 flex-wrap">
@@ -184,8 +226,8 @@ export default function Reports() {
             {[
               { label: 'Forecast Units (Next 3M)', value: totalForecastUnits.toLocaleString('en-IN'), unit: 'units', color: '#0F4C81', bg: 'bg-navy-50' },
               { label: 'Forecast Revenue Projection', value: `₹${(forecastRevenue / 10000000).toFixed(1)} Cr`, unit: '', color: '#059669', bg: 'bg-emerald-50' },
-              { label: 'Orders in Database', value: `${summary?.kpiData?.stockoutRiskModels?.models?.length || 0} alerts`, unit: '', color: '#14B8A6', bg: 'bg-teal-50' },
-              { label: 'Realised Revenue (24M)', value: `₹${(totalRegionRevenue / 10000000).toFixed(1)} Cr`, unit: '', color: '#7c3aed', bg: 'bg-purple-50' },
+              { label: 'Orders (selected period)', value: String(summary?.kpiData?.totalOrders?.value ?? '—'), unit: comparison ? `(${changeLabel(comparison.changePct?.order_count)} vs prev)` : '', color: '#14B8A6', bg: 'bg-teal-50' },
+              { label: 'Sales Value (period)', value: `₹${(((summary?.kpiData?.totalSalesValue?.value || 0) / 10000000)).toFixed(2)} Cr`, unit: comparison ? `(${changeLabel(comparison.changePct?.total_sales_value)} vs prev)` : '', color: '#7c3aed', bg: 'bg-purple-50' },
             ].map(m => (
               <div key={m.label} className={`${m.bg} rounded-xl p-4`}>
                 <p className="text-2xl font-black mb-0.5" style={{ color: m.color }}>{m.value}</p>
@@ -392,7 +434,7 @@ export default function Reports() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {[
               { label: 'Realised Revenue (24M)', value: `₹${(totalRegionRevenue / 10000000).toFixed(1)} Cr`, desc: 'Across all regions', color: '#0F4C81' },
-              { label: 'Estimated Cost Savings', value: `₹${((summary?.kpiData?.estimatedCostSavings?.value || 0) / 10000000).toFixed(1)} Cr`, desc: '≈10% of order value via better planning', color: '#059669' },
+              { label: 'Estimated Cost Savings', value: `₹${((summary?.kpiData?.estimatedCostSavings?.value || 0) / 10000000).toFixed(1)} Cr`, desc: '≈10% of period sales value (shared metric)', color: '#059669' },
               { label: 'Stockout-Risk Models', value: stockoutModels, desc: 'Coverage below 50%', color: '#dc2626' },
               { label: 'Overproduced Models', value: overproducedModels, desc: 'Coverage above 120%', color: '#ea580c' },
             ].map(m => (
@@ -405,12 +447,12 @@ export default function Reports() {
           </div>
           <div className="mt-4 flex items-center justify-between p-4 bg-white rounded-xl border border-emerald-200">
             <div>
-              <p className="text-sm text-gray-600">Total Identified Savings (next quarter)</p>
+              <p className="text-sm text-gray-600">Total Identified Savings (selected period)</p>
               <p className="text-3xl font-black text-emerald-600">₹{((summary?.kpiData?.estimatedCostSavings?.value || 0) / 10000000).toFixed(1)} Cr</p>
             </div>
             <div className="text-right">
               <p className="text-sm text-gray-600">Live from DB</p>
-              <p className="text-lg font-bold text-emerald-600">Recalculated on every load</p>
+              <p className="text-lg font-bold text-emerald-600">Shared with Dashboard</p>
             </div>
           </div>
         </motion.section>

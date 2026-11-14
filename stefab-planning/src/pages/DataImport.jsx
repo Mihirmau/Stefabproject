@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 export default function DataImport() {
+  // The Production Manager owns both import tabs; Admin never sees this page.
   const [activeTab, setActiveTab] = useState('orders'); // 'orders' or 'inventory'
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -61,7 +62,7 @@ export default function DataImport() {
   };
 
   const handleDownloadTemplate = (type) => {
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+    const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
     window.open(`${baseUrl}/upload/template/${type}`, '_blank');
   };
 
@@ -283,8 +284,9 @@ export default function DataImport() {
       <div className="card overflow-hidden">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-gray-900">Data Import Audit Trail</h3>
-            <p className="text-xs text-gray-500 mt-0.5">Historical log of past batch file ingestions</p>
+            <h3 className="text-sm font-bold text-gray-900">Data Import Audit Trail</h3>              <p className="text-xs text-gray-500 mt-0.5">
+                Historical log of past batch file ingestions
+              </p>
           </div>
         </div>
 
@@ -322,7 +324,7 @@ export default function DataImport() {
                     <td className="py-3 px-4 text-gray-500">
                       {new Date(h.imported_at).toLocaleString('en-IN')}
                     </td>
-                    <td className="py-3 px-4 text-gray-500">{h.user_email || 'System'}</td>
+                    <td className="py-3 px-4 text-gray-500">{h.user_full_name ? `${h.user_full_name} (${h.user_email || '—'})` : (h.user_email || 'System')}</td>
                   </tr>
                 ))
               ) : (

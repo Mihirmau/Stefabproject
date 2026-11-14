@@ -1,16 +1,37 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../utils/roles';
 import { PageHeader, StatusBadge } from '../components/ui';
 import { getSystemStatus, getErrorLogs } from '../api/system';
-import { triggerRetrainModels } from '../api/forecast';
+import { getForecastStatus, triggerRetrainModels } from '../api/forecast';
 import { useApi } from '../hooks/useApi';
 import {
   Activity, Database, Server, Cpu, RefreshCw,
-  AlertTriangle, ShieldCheck, CheckCircle2, Clock, Users, Play
+  AlertTriangle, ShieldCheck, CheckCircle2, Clock, Users, Play, HardDrive
 } from 'lucide-react';
 
+function fmtDate(value) {
+  if (!value) return '—';
+  try { return new Date(value).toLocaleString('en-IN'); } catch { return '—'; }
+}
+
+function fmtUptime(seconds) {
+  if (seconds == null) return '—';
+  const s = Math.max(0, Number(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
 export default function SystemStatus() {
+  const { user } = useAuth();
+  const canRetrain = user?.role === ROLES.PRODUCTION_MANAGER;
   const [retraining, setRetraining] = useState(false);
   const [retrainSuccess, setRetrainSuccess] = useState(null);
+  const [forecastStatus, setForecastStatus] = useState(null);
 
   const { data: status, loading: statusLoading, refetch: refetchStatus } = useApi(getSystemStatus, []);
   const { data: errorLogs, loading: errorsLoading, refetch: refetchErrors } = useApi(() => getErrorLogs(1, 20), []);
@@ -24,7 +45,31 @@ export default function SystemStatus() {
     return () => clearInterval(timer);
   }, [refetchStatus, refetchErrors]);
 
+  const refreshForecastStatus = async () => {
+    try {
+      const res = await getForecastStatus();
+      setForecastStatus(res);
+      return res;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    refreshForecastStatus();
+  }, []);
+
+  useEffect(() => {
+    const latest = forecastStatus?.latest_run;
+    if (!latest || !['queued', 'running'].includes(latest.status)) return undefined;
+    const timer = setInterval(() => {
+      refreshForecastStatus();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [forecastStatus?.latest_run?.id, forecastStatus?.latest_run?.status]);
+
   const handleRetrain = async () => {
+    if (!canRetrain) return;
     if (!window.confirm('Trigger full background retraining of Prophet & Random Forest models across all machines?')) {
       return;
     }
@@ -33,7 +78,8 @@ export default function SystemStatus() {
     try {
       const res = await triggerRetrainModels();
       setRetrainSuccess(res.message);
-      setTimeout(() => refetchStatus(), 2000);
+      await refreshForecastStatus();
+      setTimeout(() => { refetchStatus(); refreshForecastStatus(); }, 2000);
     } catch (err) {
       alert(`Retraining trigger failed: ${err.message}`);
     } finally {
@@ -44,7 +90,7 @@ export default function SystemStatus() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Admin System Status & Subsystem Health"
+        title="System Status & Subsystem Health"
         subtitle="Live telemetry for PostgreSQL database, API gateway, ML cache, and error tracking"
         icon={Activity}
         actions={
@@ -58,8 +104,9 @@ export default function SystemStatus() {
             </button>
             <button
               onClick={handleRetrain}
-              disabled={retraining}
-              className="btn-primary text-xs flex items-center gap-1.5"
+              disabled={retraining || !canRetrain}
+              title={!canRetrain ? 'Only the Production Manager can retrain models' : 'Retrain models'}
+              className="btn-primary text-xs flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {retraining ? (
                 <>
@@ -84,6 +131,51 @@ export default function SystemStatus() {
         </div>
       )}
 
+      {forecastStatus && (
+        <div className="card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Forecast Jobs</h3>
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
+              data v{forecastStatus.data_version}
+            </span>
+          </div>
+          {forecastStatus.latest_run ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div>
+                <p className="text-gray-500">Status</p>
+                <p className="font-semibold text-gray-900">{forecastStatus.latest_run.status}</p>
+              </div>
+              <div>
+                <p className="text-gray-500">Progress</p>
+                <p className="font-semibold text-gray-900">
+                  {forecastStatus.latest_run.machines_completed}/{forecastStatus.latest_run.machines_total || 0} done
+                  {forecastStatus.latest_run.machines_failed ? ` · ${forecastStatus.latest_run.machines_failed} failed` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-gray-500">Current results</p>
+                <p className="font-semibold text-gray-900">
+                  {forecastStatus.machines_with_current_forecast}/{forecastStatus.machines_total} machines · {forecastStatus.stale ? 'stale' : 'current'}
+                </p>
+              </div>
+              <div>
+                <p className="text-gray-500">Config / trigger</p>
+                <p className="font-semibold text-gray-900 truncate" title={`${forecastStatus.latest_run.config_hash || 'n/a'} · ${forecastStatus.latest_run.trigger_source}`}>
+                  {(forecastStatus.latest_run.config_hash || 'n/a').slice(0, 12)} · {forecastStatus.latest_run.trigger_source}
+                </p>
+              </div>
+              {forecastStatus.latest_run.error_details && (
+                <div className="sm:col-span-2 lg:col-span-4 p-3 bg-amber-50 border border-amber-100 rounded-lg text-amber-800">
+                  <span className="font-semibold">Last error: </span>{forecastStatus.latest_run.error_details}
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-gray-500">No forecast job has run yet.</p>
+          )}
+        </div>
+      )}
+
       {/* Subsystem Health Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="card p-5">
@@ -95,7 +187,7 @@ export default function SystemStatus() {
             <Server size={18} className="text-navy-900" />
             <span>{status?.api_status || 'ONLINE'}</span>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">REST API Gateway v2.0.0</p>
+          <p className="text-[11px] text-gray-500 mt-1">REST API Gateway v{status?.app_version || '2.0.0'} · uptime {fmtUptime(status?.uptime_seconds)}</p>
         </div>
 
         <div className="card p-5">
@@ -107,13 +199,13 @@ export default function SystemStatus() {
             <Database size={18} className="text-navy-900" />
             <span>{status?.database_status || 'CONNECTED'}</span>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">{status?.total_orders_in_db || '500+'} orders indexed</p>
+          <p className="text-[11px] text-gray-500 mt-1">{status?.total_orders_in_db ?? '—'} orders · size {status?.db_size_display || '—'}</p>
         </div>
 
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Redis Cache</span>
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <div className={`w-2.5 h-2.5 rounded-full ${status?.redis_status === 'CONNECTED' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
           </div>
           <div className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <Cpu size={18} className="text-teal-600" />
@@ -128,9 +220,9 @@ export default function SystemStatus() {
             <span className="badge-green text-[10px]">Prophet</span>
           </div>
           <div className="text-xl font-bold text-emerald-600">
-            {status?.current_model_accuracy_pct || 94.2}%
+            {status?.current_model_accuracy_pct ?? '—'}%
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">MAPE: {status?.current_model_mape || 5.8}%</p>
+          <p className="text-[11px] text-gray-500 mt-1">MAPE: {status?.current_model_mape ?? '—'}% · failed forecasts: {status?.failed_forecast_count ?? 0}</p>
         </div>
       </div>
 
@@ -140,49 +232,74 @@ export default function SystemStatus() {
           <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Operational Timing</h3>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between py-1.5 border-b border-gray-100">
-              <span className="text-gray-500">Last Data Ingestion:</span>
-              <span className="font-semibold text-gray-900">
-                {status?.last_data_sync_time ? new Date(status.last_data_sync_time).toLocaleString('en-IN') : 'Manual Initial Seed'}
-              </span>
+              <span className="text-gray-500">Last Data Import:</span>
+              <span className="font-semibold text-gray-900">{fmtDate(status?.last_data_sync_time)}</span>
             </div>
             <div className="flex justify-between py-1.5 border-b border-gray-100">
-              <span className="text-gray-500">Last Model Training:</span>
-              <span className="font-semibold text-gray-900">
-                {status?.last_model_training_time ? new Date(status.last_model_training_time).toLocaleString('en-IN') : 'Recent Auto-fit'}
+              <span className="text-gray-500">Last Forecast Run:</span>
+              <span className="font-semibold text-gray-900">{fmtDate(status?.last_model_training_time)}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-gray-100">
+              <span className="text-gray-500">Last Backup:</span>
+              <span className="font-semibold text-gray-900 text-right">
+                {status?.last_backup_time ? fmtDate(status.last_backup_time) : (status?.last_backup_status || 'Not recorded')}
               </span>
             </div>
             <div className="flex justify-between py-1.5">
-              <span className="text-gray-500">Active Users (1h):</span>
-              <span className="font-semibold text-navy-900 flex items-center gap-1">
-                <Users size={13} />
-                {status?.active_users_last_1h || 1}
-              </span>
+              <span className="text-gray-500">App version / uptime:</span>
+              <span className="font-semibold text-navy-900">v{status?.app_version || '2.0.0'} · {fmtUptime(status?.uptime_seconds)}</span>
             </div>
           </div>
         </div>
 
-        <div className="card p-5 md:col-span-2">
-          <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3">
-            Production Scalability & Safety Assurances
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <p className="font-semibold text-gray-900 flex items-center gap-1.5">
-                <ShieldCheck size={14} className="text-emerald-600" />
-                Atomic Import Rollback
-              </p>
-              <p className="text-[11px] text-gray-500 mt-1">
-                Spreadsheet errors trigger instant rollbacks. Live forecast data is never overwritten by partial imports.
-              </p>
+        <div className="card p-5 space-y-3">
+          <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Usage & Reliability</h3>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between py-1.5 border-b border-gray-100">
+              <span className="text-gray-500">Active Users (15 min):</span>
+              <span className="font-semibold text-navy-900 flex items-center gap-1"><Users size={13} />{status?.active_users_last_15m ?? 0}</span>
             </div>
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-              <p className="font-semibold text-gray-900 flex items-center gap-1.5">
-                <Clock size={14} className="text-teal-600" />
-                Sub-Millisecond Cached Forecasts
-              </p>
-              <p className="text-[11px] text-gray-500 mt-1">
-                Heavy ML computation is cached with a 12h TTL so multi-user dashboard spikes never strain server CPUs.
-              </p>
+            <div className="flex justify-between py-1.5 border-b border-gray-100">
+              <span className="text-gray-500">Active Users (1h):</span>
+              <span className="font-semibold text-gray-900">{status?.active_users_last_1h ?? 0}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-gray-100">
+              <span className="text-gray-500">API Error Count (24h):</span>
+              <span className={`font-semibold ${(status?.api_error_count_last_24h ?? status?.error_count_last_24h ?? 0) > 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                {status?.api_error_count_last_24h ?? status?.error_count_last_24h ?? 0}
+              </span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-gray-500">DB size:</span>
+              <span className="font-semibold text-gray-900 flex items-center gap-1"><HardDrive size={13} />{status?.db_size_display || '—'}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="card p-5 md:col-span-1 space-y-4">
+          <div>
+            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3">
+              Safety & Notes
+            </h3>
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <p className="font-semibold text-gray-900 flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-emerald-600" />
+                  Atomic Import Rollback
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  Spreadsheet errors trigger rollbacks; live forecast data is not overwritten by partial imports.
+                </p>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <p className="font-semibold text-gray-900 flex items-center gap-1.5">
+                  <Clock size={14} className="text-teal-600" />
+                  Metrics scope
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  Branch-scoped counts follow the selected ADMIN branch filter (company-wide when none). Forecasts are company-wide. Last backup is shown only if recorded.
+                </p>
+              </div>
             </div>
           </div>
         </div>

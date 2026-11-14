@@ -1,15 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Settings, User, Bell, Globe, Shield, Database, ChevronRight, Save, CheckCircle } from 'lucide-react';
+import { Settings, User, Bell, Globe, Shield, Database, ChevronRight, Save, CheckCircle, Building2, RefreshCw } from 'lucide-react';
 import { PageHeader } from '../components/ui';
-
-const TABS = [
-  { id: 'planning', label: 'Planning Config', icon: Database },
-  { id: 'profile', label: 'User Profile', icon: User },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'regional', label: 'Regional & Currency', icon: Globe },
-  { id: 'security', label: 'Security', icon: Shield },
-];
+import { useAuth } from '../context/AuthContext';
+import { initials, roleLabel } from '../utils/roles';
+import { getBranches, createBranch, updateBranch, getBranchUsers, assignUserBranch } from '../api/branches';
 
 function Toggle({ value, onChange }) {
   return (
@@ -35,6 +30,22 @@ function SettingRow({ label, desc, children }) {
 }
 
 export default function SettingsPage() {
+  const { user: profileUser } = useAuth();
+  const isAdmin = (profileUser?.role || '').toLowerCase() === 'admin';
+  const profileName = profileUser?.display_name || profileUser?.full_name || '';
+
+  const tabs = useMemo(() => {
+    const base = [
+      { id: 'planning', label: 'Planning Config', icon: Database },
+      { id: 'profile', label: 'User Profile', icon: User },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'regional', label: 'Regional & Currency', icon: Globe },
+      { id: 'security', label: 'Security', icon: Shield },
+    ];
+    if (isAdmin) base.splice(1, 0, { id: 'branches', label: 'Branches & Users', icon: Building2 });
+    return base;
+  }, [isAdmin]);
+
   const [activeTab, setActiveTab] = useState('planning');
   const [saved, setSaved] = useState(false);
 
@@ -60,6 +71,16 @@ export default function SettingsPage() {
     dataRetention: '24',
   });
 
+  // Branch management state (admin)
+  const [branches, setBranches] = useState([]);
+  const [branchUsers, setBranchUsers] = useState([]);
+  const [branchLoading, setBranchLoading] = useState(false);
+  const [branchError, setBranchError] = useState(null);
+  const [newBranch, setNewBranch] = useState({ name: '', location: '', code: '', is_active: true });
+  const [editingBranchId, setEditingBranchId] = useState(null);
+  const [editBranch, setEditBranch] = useState({ name: '', location: '', code: '', is_active: true });
+  const [busy, setBusy] = useState(false);
+
   const update = (key, val) => setSettings(s => ({ ...s, [key]: val }));
 
   const handleSave = () => {
@@ -68,6 +89,76 @@ export default function SettingsPage() {
   };
 
   const selectClass = "text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-navy-900/20 text-gray-700 min-w-[140px]";
+  const inputClass = "text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-navy-900/20 text-gray-700 w-full";
+
+  async function loadBranchData() {
+    if (!isAdmin) return;
+    setBranchLoading(true);
+    setBranchError(null);
+    try {
+      const [b, u] = await Promise.all([getBranches(true), getBranchUsers()]);
+      setBranches(Array.isArray(b) ? b : []);
+      setBranchUsers(Array.isArray(u) ? u : []);
+    } catch (e) {
+      setBranchError(e.message || 'Failed to load branch management data.');
+    } finally {
+      setBranchLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'branches') loadBranchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, isAdmin]);
+
+  async function onCreateBranch(e) {
+    e.preventDefault();
+    setBusy(true); setBranchError(null);
+    try {
+      await createBranch({
+        name: newBranch.name.trim(),
+        location: newBranch.location.trim(),
+        code: newBranch.code.trim().toUpperCase(),
+        is_active: !!newBranch.is_active,
+      });
+      setNewBranch({ name: '', location: '', code: '', is_active: true });
+      await loadBranchData();
+    } catch (err) {
+      setBranchError(err.message || 'Could not create branch.');
+    } finally { setBusy(false); }
+  }
+
+  function startEditBranch(b) {
+    setEditingBranchId(b.id);
+    setEditBranch({ name: b.name || '', location: b.location || '', code: b.code || '', is_active: !!b.is_active });
+  }
+
+  async function onSaveBranch(id) {
+    setBusy(true); setBranchError(null);
+    try {
+      await updateBranch(id, {
+        name: editBranch.name.trim(),
+        location: editBranch.location.trim(),
+        code: editBranch.code.trim().toUpperCase(),
+        is_active: !!editBranch.is_active,
+      });
+      setEditingBranchId(null);
+      await loadBranchData();
+    } catch (err) {
+      setBranchError(err.message || 'Could not update branch.');
+    } finally { setBusy(false); }
+  }
+
+  async function onAssignUser(userId, branchIdValue) {
+    setBusy(true); setBranchError(null);
+    try {
+      const branch_id = branchIdValue === '' ? null : Number(branchIdValue);
+      await assignUserBranch(userId, branch_id);
+      await loadBranchData();
+    } catch (err) {
+      setBranchError(err.message || 'Could not assign branch.');
+    } finally { setBusy(false); }
+  }
 
   return (
     <div>
@@ -86,7 +177,7 @@ export default function SettingsPage() {
         {/* Sidebar */}
         <div className="w-56 flex-shrink-0">
           <div className="card p-2">
-            {TABS.map(tab => {
+            {tabs.map(tab => {
               const Icon = tab.icon;
               return (
                 <button
@@ -116,6 +207,98 @@ export default function SettingsPage() {
             transition={{ duration: 0.2 }}
             className="card p-6"
           >
+            {activeTab === 'branches' && isAdmin && (
+              <>
+                <div className="flex items-center justify-between mb-1">
+                  <h2 className="section-title">Branches & User Assignment</h2>
+                  <button onClick={loadBranchData} className="btn-secondary text-xs" disabled={branchLoading || busy}>
+                    <RefreshCw size={13} className={branchLoading ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 mb-4">Manage Mumbai/Delhi/Pune branches and assign users. Branches are deactivated, never deleted. Existing rows were backfilled to the default branch (DEL) by migration.</p>
+                {branchError && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{branchError}</div>}
+
+                <div className="mb-6">
+                  <h3 className="text-sm font-bold text-gray-900 mb-2">Create branch</h3>
+                  <form onSubmit={onCreateBranch} className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+                    <label className="text-xs text-gray-600">Name<input className={inputClass} value={newBranch.name} onChange={e=>setNewBranch(s=>({...s,name:e.target.value}))} required /></label>
+                    <label className="text-xs text-gray-600">Location<input className={inputClass} value={newBranch.location} onChange={e=>setNewBranch(s=>({...s,location:e.target.value}))} required /></label>
+                    <label className="text-xs text-gray-600">Code<input className={inputClass} value={newBranch.code} onChange={e=>setNewBranch(s=>({...s,code:e.target.value}))} placeholder="MUM/DEL/PUN" required /></label>
+                    <label className="text-xs text-gray-600 flex items-center gap-2 mt-5"><input type="checkbox" checked={newBranch.is_active} onChange={e=>setNewBranch(s=>({...s,is_active:e.target.checked}))} /> Active</label>
+                    <button className="btn-primary text-xs" disabled={busy || branchLoading}>Create</button>
+                  </form>
+                </div>
+
+                <div className="mb-6">
+                  <h3 className="text-sm font-bold text-gray-900 mb-2">Branches</h3>
+                  {branchLoading ? <p className="text-xs text-gray-500">Loading branches…</p> : (
+                    <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                      <table className="w-full data-table">
+                        <thead><tr><th>Name</th><th>Location</th><th>Code</th><th>Status</th><th></th></tr></thead>
+                        <tbody>
+                          {branches.map(b => (
+                            <tr key={b.id}>
+                              {editingBranchId === b.id ? (
+                                <>
+                                  <td><input className={inputClass} value={editBranch.name} onChange={e=>setEditBranch(s=>({...s,name:e.target.value}))} /></td>
+                                  <td><input className={inputClass} value={editBranch.location} onChange={e=>setEditBranch(s=>({...s,location:e.target.value}))} /></td>
+                                  <td><input className={inputClass} value={editBranch.code} onChange={e=>setEditBranch(s=>({...s,code:e.target.value}))} /></td>
+                                  <td><label className="text-xs flex items-center gap-2"><input type="checkbox" checked={editBranch.is_active} onChange={e=>setEditBranch(s=>({...s,is_active:e.target.checked}))} /> Active</label></td>
+                                  <td className="space-x-2"><button className="text-xs text-navy-900 font-semibold" onClick={()=>onSaveBranch(b.id)} disabled={busy}>Save</button><button className="text-xs text-gray-500" onClick={()=>setEditingBranchId(null)}>Cancel</button></td>
+                                </>
+                              ) : (
+                                <>
+                                  <td className="font-medium">{b.name}</td>
+                                  <td>{b.location}</td>
+                                  <td className="font-mono text-xs">{b.code}</td>
+                                  <td><span className={`text-xs font-bold px-2 py-0.5 rounded-full ${b.is_active ? 'bg-emerald-50 text-emerald-600' : 'bg-gray-100 text-gray-500'}`}>{b.is_active ? 'Active' : 'Inactive'}</span></td>
+                                  <td><button className="text-xs text-navy-900 font-semibold hover:underline" onClick={()=>startEditBranch(b)}>Edit</button></td>
+                                </>
+                              )}
+                            </tr>
+                          ))}
+                          {branches.length === 0 && <tr><td colSpan={5} className="text-center text-xs text-gray-500 py-4">No branches found. Run migrations and seed/default setup if needed.</td></tr>}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900 mb-2">Assign users to branches</h3>
+                  <p className="text-xs text-gray-500 mb-2">ADMIN users may have no branch (company-wide). Production/other operational users require a branch.</p>
+                  <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                    <table className="w-full data-table">
+                      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th></tr></thead>
+                      <tbody>
+                        {branchUsers.map(u => (
+                          <tr key={u.id}>
+                            <td className="font-medium">{u.full_name || u.display_name || '—'}</td>
+                            <td className="text-xs text-gray-600">{u.email}</td>
+                            <td className="text-xs">{roleLabel(u.role)}</td>
+                            <td>
+                              <select
+                                className={selectClass}
+                                value={u.branch_id == null ? '' : String(u.branch_id)}
+                                onChange={e => onAssignUser(u.id, e.target.value)}
+                                disabled={busy}
+                              >
+                                <option value="">No branch (company-wide)</option>
+                                {branches.filter(b => b.is_active).map(b => (
+                                  <option key={b.id} value={String(b.id)}>{b.name} ({b.code})</option>
+                                ))}
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                        {branchUsers.length === 0 && <tr><td colSpan={4} className="text-center text-xs text-gray-500 py-4">No users loaded.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+
             {activeTab === 'planning' && (
               <>
                 <h2 className="section-title mb-1">Planning Configuration</h2>
@@ -158,28 +341,25 @@ export default function SettingsPage() {
                 <p className="text-xs text-gray-500 mb-5">Manage your account details and role</p>
                 <div className="flex items-center gap-4 mb-6 p-4 bg-gray-50 rounded-xl">
                   <div className="w-16 h-16 gradient-navy rounded-2xl flex items-center justify-center">
-                    <span className="text-white text-xl font-black">PM</span>
+                    <span className="text-white text-xl font-black">{initials(profileName)}</span>
                   </div>
                   <div>
-                    <p className="font-bold text-gray-900 text-lg">Pradeep Mehta</p>
-                    <p className="text-sm text-gray-500">Production Manager</p>
-                    <p className="text-xs text-teal-600 font-medium mt-0.5">pradeep@stefab.in</p>
+                    <p className="font-bold text-gray-900 text-lg">{profileName || '—'}</p>
+                    <p className="text-sm text-gray-500">{roleLabel(profileUser?.role)}</p>
+                    <p className="text-xs text-teal-600 font-medium mt-0.5">{profileUser?.email || '—'}</p>
+                    {(profileUser?.branch_name || profileUser?.branch_code) && (
+                      <p className="text-xs text-gray-500 mt-1">Branch: {profileUser.branch_name}{profileUser.branch_code ? ` (${profileUser.branch_code})` : ''}</p>
+                    )}
                   </div>
                 </div>
                 {[
-                  { label: 'Full Name', value: 'Pradeep Mehta' },
-                  { label: 'Email', value: 'pradeep@stefab.in' },
-                  { label: 'Department', value: 'Manufacturing & Operations' },
-                  { label: 'Role', value: 'Production Manager' },
-                  { label: 'Employee ID', value: 'STF-PM-0042' },
-                  { label: 'Reporting To', value: 'Rajesh Kumar (VP Operations)' },
+                  { label: 'Full Name', value: profileName || '—' },
+                  { label: 'Email', value: profileUser?.email || '—' },
+                  { label: 'Role', value: roleLabel(profileUser?.role) },
+                  { label: 'Branch', value: profileUser?.branch_name ? `${profileUser.branch_name} (${profileUser.branch_code || ''})` : 'Company-wide / not assigned' },
                 ].map(f => (
                   <SettingRow key={f.label} label={f.label}>
-                    <input
-                      type="text"
-                      defaultValue={f.value}
-                      className={`${selectClass} text-right`}
-                    />
+                    <input type="text" defaultValue={f.value} className={`${selectClass} text-right`} readOnly={f.label === 'Branch'} />
                   </SettingRow>
                 ))}
               </>
@@ -249,7 +429,7 @@ export default function SettingsPage() {
                   </select>
                 </SettingRow>
                 <SettingRow label="Access Role" desc="Your system access level">
-                  <span className="text-sm font-bold text-navy-900 bg-navy-50 px-3 py-1.5 rounded-lg">Production Manager</span>
+                  <span className="text-sm font-bold text-navy-900 bg-navy-50 px-3 py-1.5 rounded-lg">{roleLabel(profileUser?.role) || '—'}</span>
                 </SettingRow>
                 <div className="mt-5 pt-5 border-t border-gray-100">
                   <button className="text-sm text-red-600 hover:text-red-700 font-medium flex items-center gap-2 hover:underline">

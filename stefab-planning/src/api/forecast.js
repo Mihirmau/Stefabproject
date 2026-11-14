@@ -17,3 +17,11 @@ export function triggerRetrainModels() {
     method: 'POST',
   });
 }
+
+export function getForecastStatus() {
+  return apiClient('/forecast/status');
+}
+
+export function getForecastJob(taskId) {
+  return apiClient(`/forecast/jobs/${encodeURIComponent(taskId)}`);
+}

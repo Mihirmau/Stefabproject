@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { landingPage, validateDisplayName } from '../utils/roles';
 import {
-  Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Cpu,
+  Lock, Mail, User, AlertCircle, ArrowRight, ShieldCheck, Cpu,
   BarChart3, Cog, ShieldCheck as ShieldCheckAlias, Eye, EyeOff,
   Factory, Zap,
 } from 'lucide-react';
@@ -18,6 +19,8 @@ const FEATURE_RAIL = [
 ];
 
 export default function Login() {
+  const [displayName, setDisplayName] = useState('');
+  const [nameError, setNameError] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
@@ -37,12 +40,23 @@ export default function Login() {
       return;
     }
 
+    if (!displayName.trim()) {
+      setNameError('Please enter your name.');
+      return;
+    }
+    const nameValidation = validateDisplayName(displayName);
+    if (nameValidation) {
+      setNameError(nameValidation);
+      return;
+    }
+    setNameError(null);
+
     setSubmitting(true);
     setError(null);
 
-    const result = await login(email, password);
+    const result = await login(email, password, displayName.trim());
     if (result.success) {
-      navigate(from, { replace: true });
+      navigate(from !== '/' ? from : landingPage(result.role), { replace: true });
     } else {
       setError(result.error || 'Invalid credentials. Please verify your email and password.');
       setSubmitting(false);
@@ -147,6 +161,29 @@ export default function Login() {
                   <span>{error}</span>
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Your Name</label>
+                <div className="relative rounded-xl">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <User size={16} />
+                  </div>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => { setDisplayName(e.target.value); if (nameError) setNameError(null); }}
+                    placeholder="Enter your full name"
+                    maxLength={50}
+                    className={`block w-full pl-10 pr-3.5 py-3 border rounded-xl text-sm placeholder-slate-400 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 text-slate-900 transition ${
+                      nameError
+                        ? 'border-red-300 focus:ring-red-500/30 focus:border-red-400'
+                        : 'border-slate-200 focus:ring-teal-500/30 focus:border-teal-500'
+                    }`}
+                    required
+                  />
+                </div>
+                {nameError && <p className="text-[11px] text-red-600 mt-1.5 font-medium">{nameError}</p>}
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Company Email</label>

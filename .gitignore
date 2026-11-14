@@ -29,3 +29,5 @@ Thumbs.db
 stefab-backend/.pgtest/
 stefab-backend/uvicorn_test.log
 stefab-planning/vite_test.log
+
+stefab-planning/vite.out

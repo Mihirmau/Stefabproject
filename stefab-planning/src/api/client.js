@@ -4,10 +4,49 @@
  * Handles JWT Bearer authorization, automatic token refresh, and JSON parsing.
  */
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Default to same-origin /api (proxied to FastAPI); override with VITE_API_URL.
+const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+
+// Endpoints that accept the ADMIN branch filter (?branch_id=...).
+// The backend always re-derives scope from the session; this is a display filter only.
+const BRANCH_SCOPED_PREFIXES = [
+  '/orders',
+  '/inventory',
+  '/production',
+  '/dashboard',
+  '/system',
+  '/upload',
+  '/history',
+];
 
 let isRefreshing = false;
 let refreshSubscribers = [];
+
+function activeBranchId() {
+  const raw = localStorage.getItem('stefab_selected_branch_id');
+  if (!raw) return null;
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** Append the ADMIN branch selection to branch-scoped endpoints only. */
+function withBranchScope(endpoint) {
+  if (endpoint.startsWith('http')) return endpoint;
+  const path = endpoint.split('?')[0];
+  const scoped = BRANCH_SCOPED_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+  );
+  if (!scoped) return endpoint;
+
+  const branchId = activeBranchId();
+  if (!branchId) return endpoint;
+
+  const [base, search] = endpoint.split('?');
+  const params = new URLSearchParams(search || '');
+  if (!params.has('branch_id')) params.set('branch_id', String(branchId));
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
 
 function subscribeTokenRefresh(cb) {
   refreshSubscribers.push(cb);
@@ -19,7 +58,7 @@ function onRefreshed(token) {
 }
 
 export async function apiClient(endpoint, options = {}) {
-  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${withBranchScope(endpoint)}`;
   const token = localStorage.getItem('stefab_access_token');
 
   const headers = {

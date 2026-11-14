@@ -1,10 +1,51 @@
-import { useState } from 'react';
-import { Menu, Bell, Search, ChevronDown, User, Settings, LogOut } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Menu, Bell, Search, ChevronDown, User, Settings, LogOut, Building2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAuth } from '../../context/AuthContext';
+import { initials, roleLabel, ROLES } from '../../utils/roles';
+import { getBranches } from '../../api/branches';
 
 export default function Navbar({ onToggleSidebar }) {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [branches, setBranches] = useState([]);
+  const [selectedBranch, setSelectedBranch] = useState(
+    () => localStorage.getItem('stefab_selected_branch_id') || 'all'
+  );
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = user?.role === ROLES.ADMIN;
+  const isPM = user?.role === ROLES.PRODUCTION_MANAGER;
+
+  const userName = user?.display_name || user?.full_name || '';
+  const userEmail = user?.email || '';
+  const roleLabelText = roleLabel(user?.role);
+  const pmBranchLabel = user?.branch_name
+    ? `${user.branch_name}${user.branch_code ? ` (${user.branch_code})` : ''}`
+    : 'No branch assigned';
+
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      if (!isAdmin) return;
+      try {
+        const data = await getBranches(false);
+        if (mounted) setBranches(Array.isArray(data) ? data : []);
+      } catch {
+        if (mounted) setBranches([]);
+      }
+    }
+    load();
+    return () => { mounted = false; };
+  }, [isAdmin]);
+
+  const onBranchChange = (value) => {
+    setSelectedBranch(value);
+    if (value === 'all') localStorage.removeItem('stefab_selected_branch_id');
+    else localStorage.setItem('stefab_selected_branch_id', value);
+    window.dispatchEvent(new CustomEvent('stefab:branch-change', { detail: { branchId: value } }));
+  };
 
   const notifications = [
     { id: 1, type: 'alert', text: 'D80 Dryer stock at critical level (5 units)', time: '2 min ago', color: 'red' },
@@ -44,22 +85,36 @@ export default function Navbar({ onToggleSidebar }) {
         </div>
       </div>
 
+      {/* Branch context */}
+      {isAdmin && (
+        <div className="hidden md:flex items-center gap-2 flex-shrink-0">
+          <Building2 size={14} className="text-gray-400" />
+          <select
+            value={selectedBranch}
+            onChange={(e) => onBranchChange(e.target.value)}
+            className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+            title="Branch filter (company-wide by default)"
+          >
+            <option value="all">All branches</option>
+            {branches.map((b) => (
+              <option key={b.id} value={String(b.id)}>
+                {b.name} ({b.code})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {isPM && (
+        <div className="hidden md:flex items-center gap-1.5 px-3 py-1 bg-navy-50 border border-navy-100 rounded-full flex-shrink-0">
+          <Building2 size={12} className="text-navy-700" />
+          <span className="text-xs font-semibold text-navy-800">{pmBranchLabel}</span>
+        </div>
+      )}
+
       {/* Prototype badge */}
-      <div className="hidden md:flex items-center gap-1.5 px-3 py-1 bg-amber-50 border border-amber-200 rounded-full flex-shrink-0">
+      <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 bg-amber-50 border border-amber-200 rounded-full flex-shrink-0">
         <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></div>
         <span className="text-xs font-semibold text-amber-700">Prototype / Proof of Concept</span>
-      </div>
-
-      {/* Search */}
-      <div className="flex-1 max-w-md hidden lg:block">
-        <div className="relative">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search machines, forecasts, insights..."
-            className="w-full pl-9 pr-4 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-300 transition-all placeholder:text-gray-400"
-          />
-        </div>
       </div>
 
       <div className="flex-1" />
@@ -105,9 +160,6 @@ export default function Navbar({ onToggleSidebar }) {
                     </div>
                   ))}
                 </div>
-                <div className="px-4 py-2 border-t border-gray-100">
-                  <button className="text-xs text-navy-900 font-medium hover:underline">View all notifications</button>
-                </div>
               </motion.div>
             )}
           </AnimatePresence>
@@ -120,11 +172,11 @@ export default function Navbar({ onToggleSidebar }) {
             className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
           >
             <div className="w-7 h-7 rounded-full gradient-navy flex items-center justify-center flex-shrink-0">
-              <span className="text-white text-xs font-bold">PM</span>
+              <span className="text-white text-xs font-bold">{initials(userName)}</span>
             </div>
             <div className="hidden md:block text-left">
-              <p className="text-xs font-semibold text-gray-900 leading-none">Pradeep Mehta</p>
-              <p className="text-xs text-gray-500 leading-none mt-0.5">Production Manager</p>
+              <p className="text-xs font-semibold text-gray-900 leading-none">{userName}</p>
+              <p className="text-xs text-gray-500 leading-none mt-0.5">{roleLabelText}</p>
             </div>
             <ChevronDown size={14} className="text-gray-400 hidden md:block" />
           </button>
@@ -139,20 +191,25 @@ export default function Navbar({ onToggleSidebar }) {
                 className="absolute right-0 top-12 w-56 bg-white border border-gray-100 rounded-xl shadow-xl z-50"
               >
                 <div className="px-4 py-3 border-b border-gray-100">
-                  <p className="font-semibold text-gray-900 text-sm">Pradeep Mehta</p>
-                  <p className="text-xs text-gray-500">pradeep@stefab.in</p>
+                  <p className="font-semibold text-gray-900 text-sm">{userName}</p>
+                  <p className="text-xs text-gray-500">{userEmail}</p>
                 </div>
                 <div className="py-1">
                   <button className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 w-full transition-colors">
                     <User size={15} className="text-gray-400" />
                     My Profile
                   </button>
-                  <button className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 w-full transition-colors">
-                    <Settings size={15} className="text-gray-400" />
-                    Settings
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => { setShowUserMenu(false); navigate('/settings'); }}
+                      className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 w-full transition-colors"
+                    >
+                      <Settings size={15} className="text-gray-400" />
+                      Settings
+                    </button>
+                  )}
                   <div className="border-t border-gray-100 mt-1 pt-1">
-                    <button className="flex items-center gap-3 px-4 py-2 text-sm text-red-600 hover:bg-red-50 w-full transition-colors">
+                    <button onClick={logout} className="flex items-center gap-3 px-4 py-2 text-sm text-red-600 hover:bg-red-50 w-full transition-colors">
                       <LogOut size={15} />
                       Sign Out
                     </button>

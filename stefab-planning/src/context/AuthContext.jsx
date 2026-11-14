@@ -1,59 +1,85 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { loginUser, getMe } from '../api/auth';
+import { loginUser, getMe, logoutUser } from '../api/auth';
 
 const AuthContext = createContext(null);
 
+const SESSION_KEYS = [
+  'stefab_access_token',
+  'stefab_refresh_token',
+  'stefab_user',
+];
+
+function clearStoredSession() {
+  // Remove only this application's keys, plus any session-scoped UI state.
+  SESSION_KEYS.forEach((key) => localStorage.removeItem(key));
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith('stefab_'))
+    .forEach((key) => localStorage.removeItem(key));
+  sessionStorage.clear();
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('stefab_user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('stefab_access_token'));
   const [loading, setLoading] = useState(true);
 
-  // Restore and verify user session on mount
+  // Always re-derive identity and role from the backend on every app load.
+  // The localStorage user snapshot is deliberately never trusted.
   useEffect(() => {
+    let cancelled = false;
+
     async function verifySession() {
       const storedToken = localStorage.getItem('stefab_access_token');
-      if (storedToken) {
-        try {
-          const profile = await getMe();
-          setUser(profile);
-          localStorage.setItem('stefab_user', JSON.stringify(profile));
-        } catch (err) {
-          console.warn('Session verification failed:', err);
-          // Token invalid, clear state
+      if (!storedToken) {
+        if (!cancelled) {
           setUser(null);
           setToken(null);
-          localStorage.removeItem('stefab_access_token');
-          localStorage.removeItem('stefab_refresh_token');
-          localStorage.removeItem('stefab_user');
+          setLoading(false);
         }
+        return;
       }
-      setLoading(false);
+
+      try {
+        const profile = await getMe();
+        if (!cancelled) {
+          setUser(profile);
+          setToken(storedToken);
+        }
+      } catch (err) {
+        console.warn('Session verification failed:', err);
+        clearStoredSession();
+        if (!cancelled) {
+          setUser(null);
+          setToken(null);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
 
     verifySession();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const login = useCallback(async (email, password) => {
+  const login = useCallback(async (email, password, displayName) => {
     setLoading(true);
     try {
-      const data = await loginUser(email, password);
+      const data = await loginUser(email, password, displayName);
       localStorage.setItem('stefab_access_token', data.access_token);
       localStorage.setItem('stefab_refresh_token', data.refresh_token);
 
-      const userProfile = {
-        email: data.email,
-        full_name: data.full_name,
-        role: data.role,
-      };
-
-      setUser(userProfile);
+      // The login response is only a transport for the tokens. The authoritative
+      // name and role come back from /auth/me, which validates the DB user.
+      const profile = await getMe();
+      setUser(profile);
       setToken(data.access_token);
-      localStorage.setItem('stefab_user', JSON.stringify(userProfile));
-      return { success: true };
+      return { success: true, role: profile.role };
     } catch (err) {
+      clearStoredSession();
+      setUser(null);
+      setToken(null);
       return { success: false, error: err.message || 'Login failed' };
     } finally {
       setLoading(false);
@@ -61,12 +87,14 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    // Record the logout while the token is still attached, then clear locally.
+    logoutUser();
+    // Full navigation to /login clears component state, in-flight requests and
+    // any browser memory cache. There is no React Query client in this app.
+    clearStoredSession();
     setUser(null);
     setToken(null);
-    localStorage.removeItem('stefab_access_token');
-    localStorage.removeItem('stefab_refresh_token');
-    localStorage.removeItem('stefab_user');
-    window.location.href = '/login';
+    window.location.replace('/login');
   }, []);
 
   const hasRole = useCallback(
@@ -83,7 +111,7 @@ export function AuthProvider({ children }) {
       value={{
         user,
         token,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user && token),
         role: user?.role || null,
         loading,
         login,

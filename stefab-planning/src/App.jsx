@@ -1,28 +1,28 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/layout/Layout';
+import { landingPage } from './utils/roles';
 
 // Core Planning Pages
 import Dashboard from './pages/Dashboard';
 import DemandForecast from './pages/DemandForecast';
 import ProductionPlanning from './pages/ProductionPlanning';
 import InventoryPlanning from './pages/InventoryPlanning';
-// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-// import RegionalAnalytics from './pages/RegionalAnalytics';
-// import CustomerSegments from './pages/CustomerSegments';
 import AIInsights from './pages/AIInsights';
-// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-// import AIAssistant from './pages/AIAssistant';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
-// TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-// import ModelComparison from './pages/ModelComparison';
 
-// Production Management & Auth Pages
+// Production Management, History & Auth Pages
 import Login from './pages/Login';
 import DataImport from './pages/DataImport';
 import SystemStatus from './pages/SystemStatus';
+import History from './pages/History';
+
+function DefaultRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={landingPage(user?.role)} replace />;
+}
 
 export default function App() {
   return (
@@ -43,24 +43,23 @@ export default function App() {
           <Route path="/demand-forecast" element={<DemandForecast />} />
           <Route path="/production-planning" element={<ProductionPlanning />} />
           <Route path="/inventory-planning" element={<InventoryPlanning />} />
-          {/* TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later */}
-          {/* <Route path="/analytics" element={<Navigate to="/regional-analytics" replace />} />
-          <Route path="/regional-analytics" element={<RegionalAnalytics />} />
-          <Route path="/customer-segments" element={<CustomerSegments />} />
-          <Route path="/model-comparison" element={<ModelComparison />} />
-          */}
           <Route path="/ai-insights" element={<AIInsights />} />
-          {/* TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-          <Route path="/ai-assistant" element={<AIAssistant />} /> */}
           <Route path="/reports" element={<Reports />} />
-          <Route path="/settings" element={<Settings />} />
 
-          {/* Role-Restricted Admin & Production Routes */}
+          {/* Admin oversight routes */}
           <Route
-            path="/import"
+            path="/history"
             element={
-              <ProtectedRoute allowedRoles={['admin', 'production_manager']}>
-                <DataImport />
+              <ProtectedRoute allowedRoles={['admin']}>
+                <History />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <Settings />
               </ProtectedRoute>
             }
           />
@@ -73,7 +72,17 @@ export default function App() {
             }
           />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Operations route: Production Manager only */}
+          <Route
+            path="/import"
+            element={
+              <ProtectedRoute allowedRoles={['production_manager']}>
+                <DataImport />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="*" element={<DefaultRedirect />} />
         </Route>
       </Routes>
     </AuthProvider>

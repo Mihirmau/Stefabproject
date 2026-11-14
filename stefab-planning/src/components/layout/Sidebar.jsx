@@ -2,36 +2,43 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   LayoutDashboard, TrendingUp, Factory, Package,
-  // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-  // BarChart3, Bot,
-  FileText, Settings, ChevronRight,
-  Layers, Activity, Upload, LogOut, UserCircle
+  FileText, Settings, Activity, Upload, LogOut, History
 } from 'lucide-react';
+import { initials, roleBadge, roleLabel, ROLES } from '../../utils/roles';
 import { useAuth } from '../../context/AuthContext';
 
 export default function Sidebar({ isOpen }) {
   const location = useLocation();
-  const { user, logout, hasRole } = useAuth();
+  const { user, logout } = useAuth();
 
-  const navItems = [
+  const adminNav = [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/demand-forecast', label: 'Demand Forecast', icon: TrendingUp },
+    { to: '/production-planning', label: 'Production Planning', icon: Factory, readOnly: true },
+    { to: '/inventory-planning', label: 'Inventory Planning', icon: Package, readOnly: true },
+    { to: '/ai-insights', label: 'AI Insights', icon: Activity },
+    { to: '/reports', label: 'Reports', icon: FileText },
+    { to: '/history', label: 'History', icon: History },
+    { to: '/system-status', label: 'System Status', icon: Activity },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ];
+
+  const productionManagerNav = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/demand-forecast', label: 'Demand Forecast', icon: TrendingUp },
     { to: '/production-planning', label: 'Production Planning', icon: Factory },
     { to: '/inventory-planning', label: 'Inventory Planning', icon: Package },
-    // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-    // { to: '/analytics', label: 'Analytics', icon: BarChart3, children: [
-    //   { to: '/regional-analytics', label: 'Regional Analytics' },
-    //   { to: '/customer-segments', label: 'Customer Segments' },
-    //   { to: '/model-comparison', label: 'AI Model Comparison' },
-    // ]},
     { to: '/ai-insights', label: 'AI Insights', icon: Activity },
-    // TEMPORARILY DISABLED - AI Assistant & Analytics, re-enable later
-    // { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
-    { to: '/import', label: 'Data Import', icon: Upload, roles: ['admin', 'production_manager'] },
+    { to: '/import', label: 'Data Import', icon: Upload },
     { to: '/reports', label: 'Reports', icon: FileText },
-    { to: '/system-status', label: 'System Status', icon: Activity, roles: ['admin'] },
-    { to: '/settings', label: 'Settings', icon: Settings },
   ];
+
+  const navItems =
+    user?.role === ROLES.ADMIN
+      ? adminNav
+      : user?.role === ROLES.PRODUCTION_MANAGER
+        ? productionManagerNav
+        : [];
 
   return (
     <motion.aside
@@ -45,7 +52,7 @@ export default function Sidebar({ isOpen }) {
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Navigation</p>
         {user && (
           <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-navy-50 text-navy-900 border border-navy-100">
-            {user.role}
+            {roleBadge(user.role)}
           </span>
         )}
       </div>
@@ -53,44 +60,10 @@ export default function Sidebar({ isOpen }) {
       {/* Nav items */}
       <nav className="flex-1 px-3 py-3 space-y-0.5">
         {navItems.map((item) => {
-          if (item.roles && !hasRole(item.roles)) {
-            return null;
-          }
-
           const Icon = item.icon;
           const isActive = item.to === '/'
             ? location.pathname === '/'
             : location.pathname.startsWith(item.to);
-
-          if (item.children) {
-            const anyChildActive = item.children.some(c => location.pathname.startsWith(c.to));
-            return (
-              <div key={item.to}>
-                <div className={`sidebar-link ${anyChildActive ? 'text-navy-900 font-semibold' : 'sidebar-link-inactive'}`}>
-                  <Icon size={18} className="flex-shrink-0" />
-                  <span>{item.label}</span>
-                  <ChevronRight size={14} className="ml-auto" />
-                </div>
-                <div className="ml-6 mt-0.5 space-y-0.5">
-                  {item.children.map(child => (
-                    <NavLink
-                      key={child.to}
-                      to={child.to}
-                      className={({ isActive }) =>
-                        `block px-3 py-2 rounded-lg text-xs font-medium transition-all duration-200 ${
-                          isActive
-                            ? 'bg-navy-50 text-navy-900 border-l-2 border-navy-900 pl-2'
-                            : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
-                        }`
-                      }
-                    >
-                      {child.label}
-                    </NavLink>
-                  ))}
-                </div>
-              </div>
-            );
-          }
 
           return (
             <NavLink
@@ -105,6 +78,11 @@ export default function Sidebar({ isOpen }) {
                 <>
                   <Icon size={18} className={`flex-shrink-0 ${isActive ? 'text-white' : ''}`} />
                   <span>{item.label}</span>
+                  {item.readOnly && (
+                    <span className={`ml-auto text-[9px] font-bold tracking-wide ${isActive ? 'text-white/70' : 'text-gray-400'}`}>
+                      VIEW
+                    </span>
+                  )}
                   {isActive && (
                     <motion.div
                       layoutId="activeIndicator"
@@ -123,10 +101,12 @@ export default function Sidebar({ isOpen }) {
         {user && (
           <div className="flex items-center justify-between p-2 bg-gray-50 rounded-xl border border-gray-100">
             <div className="flex items-center gap-2 min-w-0">
-              <UserCircle size={18} className="text-gray-500 flex-shrink-0" />
+              <div className="w-7 h-7 rounded-full gradient-navy flex items-center justify-center flex-shrink-0">
+                <span className="text-white text-[10px] font-bold">{initials(user.display_name || user.full_name)}</span>
+              </div>
               <div className="truncate">
-                <p className="text-xs font-bold text-gray-900 truncate">{user.full_name || user.email}</p>
-                <p className="text-[10px] text-gray-500 truncate">{user.email}</p>
+                <p className="text-xs font-bold text-gray-900 truncate">{user.display_name || user.full_name || user.email}</p>
+                <p className="text-[10px] text-gray-500 truncate">{roleLabel(user.role)}</p>
               </div>
             </div>
             <button
@@ -136,6 +116,14 @@ export default function Sidebar({ isOpen }) {
             >
               <LogOut size={15} />
             </button>
+          </div>
+        )}
+
+        {user && (
+          <div className="flex justify-center">
+            <span className="text-[10px] uppercase font-bold px-2.5 py-1 rounded-full bg-navy-900 text-white tracking-wider">
+              {roleBadge(user.role)}
+            </span>
           </div>
         )}
 

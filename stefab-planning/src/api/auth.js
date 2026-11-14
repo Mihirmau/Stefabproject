@@ -1,12 +1,13 @@
 import apiClient from './client';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Default to same-origin /api (proxied to FastAPI); override with VITE_API_URL.
+const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 
-export async function loginUser(email, password) {
+export async function loginUser(email, password, displayName) {
   const response = await fetch(`${BASE_URL}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, display_name: displayName ?? null }),
   });
 
   if (!response.ok) {
@@ -19,6 +20,11 @@ export async function loginUser(email, password) {
 
 export function getMe() {
   return apiClient('/auth/me');
+}
+
+export function logoutUser() {
+  // Best-effort audit entry; the client discards its tokens regardless.
+  return apiClient('/auth/logout', { method: 'POST' }).catch(() => null);
 }
 
 export function uploadOrdersFile(file) {
