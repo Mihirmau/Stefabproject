@@ -119,3 +119,47 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
   Expected: `Prophet`.
 - **Port already in use on the host:** change `FRONTEND_PORT`/`BACKEND_PORT`/`DB_PORT`/`REDIS_PORT` in `.env`; the compose file interpolates them. A local dev API on `8000` is why `BACKEND_PORT=8001` is used in some setups.
 - **Backend reachable but `/api` calls fail through the browser:** confirm `VITE_API_URL=/api` was set when the frontend image was built (it is baked in at build time), then rebuild: `docker compose up -d --build frontend`.
+
+## Guarded live database upgrade
+
+`stefab-backend/scripts/upgrade_live_neon.ps1` (wrapper: `upgrade_live_neon.bat`)
+runs the upgrade in the only order that is safe for a live database:
+
+1. **Inspect** — reads the current Alembic revision and per-table row counts.
+   Tables introduced later report `-1`, so a `003` database works fine.
+2. **Back up** — `pg_dump -Fc` into `backups/stefab_live_<stamp>.dump`, checks the
+   size, and writes a `.sha256` next to it.
+3. **Rehearse** — starts a throwaway `postgres:16-alpine` container on a free
+   host port, restores the backup into it, runs `alembic upgrade head`, and
+   asserts the revision reached head with every pre-existing row count unchanged.
+   Any failure aborts before the live database is touched.
+4. **Confirm** — requires the exact text `UPGRADE LIVE <database-name>`
+   (interactive prompt, or `-ConfirmToken` for scripted runs).
+5. **Upgrade live** — `alembic upgrade head` against the live URL, then verifies
+   the revision and re-checks row counts.
+
+The URL is never printed (the password is masked). Prefer the environment
+variable so it stays out of shell history:
+
+```powershell
+$env:STEFAB_LIVE_DATABASE_URL = "postgresql://owner:***@host/db?sslmode=require"
+cd stefab-backend
+.\scripts\upgrade_live_neon.ps1 -RehearsalOnly      # backup + rehearsal, live untouched
+.\scripts\upgrade_live_neon.ps1                     # prompts for UPGRADE LIVE <db>
+```
+
+Host `psql`/`pg_dump` are optional: when they are missing the script uses the
+`postgres:16-alpine` image through Docker (loopback URLs are routed via
+`host.docker.internal`).
+
+### Rollback behaviour
+
+`alembic downgrade` now works down to `003_role_based_operations`. Company-wide
+audit rows (ADMIN login, branch administration) have no branch and cannot exist
+in the pre-`006` schema, so `006`'s downgrade parks them in
+`audit_logs_company_wide_archive` (nothing is deleted) and `006`'s upgrade moves
+them back and drops the archive. Rolling below `004` drops the archive together
+with branch scoping, because those rows are meaningless without branches.
+
+A restore from the pre-upgrade dump remains the supported rollback for live; the
+downgrade path exists so a rollback is possible without one.

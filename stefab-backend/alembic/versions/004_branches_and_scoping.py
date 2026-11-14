@@ -148,6 +148,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Company-wide audit rows parked by the 006 downgrade cannot exist below the
+    # branch-scoping schema, so the archive table goes with it (it is restored by
+    # 006 on the way back up only if the rollback never went below this point).
+    op.execute("DROP TABLE IF EXISTS audit_logs_company_wide_archive")
+
     op.drop_index("idx_component_stock_branch_date", table_name="component_stock")
     op.drop_index("idx_inventory_branch_machine_date", table_name="inventory_levels")
     op.drop_index("idx_orders_branch_date", table_name="orders")
