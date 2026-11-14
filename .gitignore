@@ -24,3 +24,8 @@ build/
 *.sw?
 .DS_Store
 Thumbs.db
+
+# Local verification artifacts
+stefab-backend/.pgtest/
+stefab-backend/uvicorn_test.log
+stefab-planning/vite_test.log
