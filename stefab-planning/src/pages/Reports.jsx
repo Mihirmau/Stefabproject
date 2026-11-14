@@ -108,7 +108,7 @@ export default function Reports() {
       <div className="flex items-center justify-center min-h-64">
         <div className="text-center">
           <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
-          <p className="text-gray-600 font-medium">Compiling live report from Neon PostgreSQL…</p>
+          <p className="text-gray-600 font-medium">Compiling live report from PostgreSQL…</p>
         </div>
       </div>
     );
@@ -278,7 +278,14 @@ export default function Reports() {
                 </tr>
               </thead>
               <tbody>
-                {regional.map(r => (
+                {regional.length === 0 || regional.every(r => !r.total_units) ? (
+                  <tr>
+                    <td colSpan={7} className="text-center text-sm text-gray-400 py-8">
+                      No regional demand recorded yet — no orders exist for this scope, so market share,
+                      growth and top segment are not shown.
+                    </td>
+                  </tr>
+                ) : regional.map(r => (
                   <tr key={r.region_id}>
                     <td className="font-semibold text-gray-900">{r.region}</td>
                     <td>
@@ -291,7 +298,7 @@ export default function Reports() {
                     <td className="text-teal-600 font-medium">{r.forecast_demand}</td>
                     <td className="text-emerald-600 font-semibold">+{r.growth_pct}%</td>
                     <td>₹{(r.revenue / 10000000).toFixed(2)} Cr</td>
-                    <td className="text-gray-500 text-xs">{r.top_segment}</td>
+                    <td className="text-gray-500 text-xs">{r.total_units ? r.top_segment : '—'}</td>
                   </tr>
                 ))}
               </tbody>

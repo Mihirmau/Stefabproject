@@ -54,7 +54,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-center min-h-64">
         <div className="text-center">
           <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
-          <p className="text-gray-600 font-medium">Loading live data from Neon PostgreSQL…</p>
+          <p className="text-gray-600 font-medium">Loading live data from PostgreSQL…</p>
         </div>
       </div>
     );
@@ -139,7 +139,7 @@ export default function Dashboard() {
       {/* Page Header */}
       <PageHeader
         title="Executive Dashboard"
-        subtitle={`Live data from Neon PostgreSQL · Last updated: ${lastUpdated}`}
+        subtitle={`Live data from PostgreSQL · Last updated: ${lastUpdated}`}
         icon={Brain}
         actions={
           <button onClick={fetchDashboard} className="btn-secondary text-xs">
@@ -192,7 +192,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="section-title">Historical Sales Volume</h2>
-              <p className="text-xs text-gray-500 mt-0.5">Real order quantities pulled directly from Neon PostgreSQL</p>
+              <p className="text-xs text-gray-500 mt-0.5">Real order quantities pulled directly from PostgreSQL</p>
             </div>
             <span className="text-xs bg-teal-50 text-teal-700 font-semibold px-2 py-0.5 rounded-full border border-teal-200">
               Live
@@ -280,7 +280,7 @@ export default function Dashboard() {
           <div>
             <h2 className="section-title">Production Health Monitor</h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Live inventory and production status from Neon PostgreSQL — {productionHealth.length} machine lines
+              Live inventory and production status from PostgreSQL — {productionHealth.length} machine lines
             </p>
           </div>
         </div>

@@ -85,7 +85,7 @@ export default function InventoryPlanning() {
         <div className="flex items-center justify-center min-h-64">
           <div className="text-center">
             <Database size={40} className="mx-auto mb-3 text-navy-600 animate-pulse" />
-            <p className="text-gray-600 font-medium">Loading live inventory data from Neon PostgreSQL…</p>
+            <p className="text-gray-600 font-medium">Loading live inventory data from PostgreSQL…</p>
           </div>
         </div>
       )}
@@ -99,7 +99,7 @@ export default function InventoryPlanning() {
         <>
       <PageHeader
         title="Inventory Planning"
-        subtitle={`Live inventory status · ${inventoryData.length} machine lines from Neon PostgreSQL`}
+        subtitle={`Live inventory status · ${inventoryData.length} machine lines from PostgreSQL`}
         icon={Package}
         actions={
           <div className="flex gap-2">
