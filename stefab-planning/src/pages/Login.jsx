@@ -63,10 +63,8 @@ export default function Login() {
     }
   };
 
-  const handleQuickFill = (demoEmail, demoPass) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-  };
+  // Quick-fill presets were removed: passwords must never ship in the bundle.
+
 
   return (
     <div className="min-h-screen flex bg-[#0a1a2f] relative overflow-hidden">
@@ -248,31 +246,6 @@ export default function Login() {
                 </button>
               </div>
             </form>
-
-            {/* Quick Login Presets for testing */}
-            <div className="mt-7 pt-6 border-t border-slate-100">
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center mb-3">
-                Demo Credentials (Click to Fill)
-              </p>
-              <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('admin@stefab.in', 'Admin@Stefab2026!')}
-                  className="p-2.5 text-left bg-slate-50 hover:bg-teal-50 hover:border-teal-200 border border-slate-200 rounded-lg text-slate-700 transition"
-                >
-                  <div className="font-semibold text-navy-900">Admin</div>
-                  <div className="text-[10px] text-slate-500 truncate">admin@stefab.in</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('production@stefab.in', 'Production@2026!')}
-                  className="p-2.5 text-left bg-slate-50 hover:bg-teal-50 hover:border-teal-200 border border-slate-200 rounded-lg text-slate-700 transition"
-                >
-                  <div className="font-semibold text-navy-900">Production Mgr</div>
-                  <div className="text-[10px] text-slate-500 truncate">production@stefab.in</div>
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Footer: prototype tag + security note */}

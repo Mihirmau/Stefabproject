@@ -46,7 +46,12 @@ The previous empty `postgres:16` volume still exists as `stefab_db_data` and was
 
 **Credentials file: `C:\Users\Dell\OneDrive\Desktop\ML-project\DEMO_ACCOUNTS.local.md`** (git-ignored; also `.demo-accounts.json`).
 
-All passwords are freshly generated random strings; the admin account stays `admin@stefab.in`.
+**Password for every account: `StefabDemo!2026`** (typed once, no copy/paste). The admin account stays `admin@stefab.in`.
+
+> The login page used to carry "Demo Credentials (click to fill)" buttons that inserted the
+> OLD passwords (`Admin@Stefab2026!`), which is why a click produced "Invalid email or
+> password". That block is removed — it both injected stale passwords and shipped
+> credentials in the public bundle.
 
 | Account | Role | Branch | Purpose in the demo |
 |---|---|---|---|
@@ -86,7 +91,8 @@ reassigned or invented.
 | 0 | Snapshot before changes | PASS | tag `demo-pre-overnight`; dump `backups/shareable/local_pre_demo_20261115_160517.dump` |
 | 0 | Snapshot of the working demo | PASS | tags `demo-snapshot-1`, `demo-snapshot-2`; dump `backups/shareable/local_verified_*.dump` |
 | 1 | SECRET_KEY rotated to 64 random chars | PASS | login 200 for all 7 accounts after restart |
-| 2 | Accounts + 3 branch PMs created | PASS | `users`: 7 rows, PMs on DEL/MUM/PUN |
+| 2 | Accounts + 3 branch PMs created | PASS | `users`: 7 rows, PMs on DEL/MUM/PUN; all 7 log in through the public URL (200) |
+| 2b | Login page no longer injects stale passwords | PASS | quick-fill block removed, bundle rebuilt; real form login as admin verified in the browser (dashboard rendered, token stored) |
 | 3 | ADMIN sees company-wide | PASS | `totalOrders=789` |
 | 3 | PM Delhi sees own branch | PASS | `totalOrders=789` |
 | 3 | PM Mumbai / Pune see own branch | PASS | `totalOrders=0` each |
@@ -158,6 +164,7 @@ Then, in this order:
 | Page won't load, `localhost:8080` fine | tunnel died: `docker rm -f stefab-tunnel`, re-run `start-demo.ps1` (URL changes → reshare) |
 | Nothing responds at all | Docker Desktop stopped: open it, wait for "Engine running", re-run `start-demo.ps1` |
 | Backend unhealthy | `docker compose logs --tail 50 backend`, then `docker compose restart backend` |
+| "Invalid email or password" | type the password `StefabDemo!2026` (all accounts). Username field is your name, and it is **required** — fill all three fields |
 | Login fails for one account | wrong password → use `DEMO_ACCOUNTS.local.md`; if locked (429), wait 15 min or run the SQL below |
 | Data looks wrong/empty | `docker exec stefab-planning-db-1 psql -U stefab_app -d stefab -c "select count(*) from orders;"` → must be **789** |
 | Everything is on fire | present from the local link `http://localhost:8080` |
