@@ -7,7 +7,12 @@ Generated 2026-11-15. Neon was **not** written to and stays at revision `009` as
 
 ## 1. The link
 
-**Public URL:** https://rubber-ion-villa-hurricane.trycloudflare.com
+> **Quick tunnels are ephemeral.** Cloudflare can revoke a `*.trycloudflare.com` hostname at
+> any time; when that happens the containers stay healthy but the public URL stops resolving
+> (tunnel log: `Unauthorized: Tunnel not found`). Fix: re-run `start-demo.ps1` — it creates a
+> fresh tunnel and rewrites `PUBLIC_URL`. The link below is the current one.
+
+**Public URL:** https://publishers-graduated-knight-bite.trycloudflare.com
 
 Refresh / rotate it (a tunnel restart always changes the URL):
 
