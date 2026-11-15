@@ -10,7 +10,9 @@ name: stefab-planning
 
 services:
   db:
-    image: postgres:16-alpine
+    # PostgreSQL 18 matches the Neon server major version, so a Neon backup
+    # restores here unchanged (16 rejects PG18-only SET statements).
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-stefab}
@@ -18,7 +20,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       # Migration/owner role can be same for simple deployments; production may separate.
     volumes:
-      - stefab_db_data:/var/lib/postgresql/data
+      # PostgreSQL 18 keeps its cluster in a subdirectory, so the volume mounts
+      # on /var/lib/postgresql (mounting .../data is rejected by 18+).
+      - stefab_db_data:/var/lib/postgresql
       # Configurable host backup path mount (Windows path via Docker Desktop), e.g. C:/stefab-backups:/backups
       - ${HOST_BACKUP_PATH:-./backups}:/backups
     ports:
@@ -114,5 +118,7 @@ services:
       retries: 5
 
 volumes:
+  # PG18 data directory. The previous postgres:16 volume is kept untouched
+  # as stefab_db_data so the pre-demo state can be restored.
   stefab_db_data:
-    name: stefab_db_data
+    name: ${DB_VOLUME_NAME:-stefab_db_data_pg18}
