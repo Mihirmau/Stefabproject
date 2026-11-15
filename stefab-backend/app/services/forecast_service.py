@@ -537,58 +537,42 @@ def execute_forecast_run(run_id: int, db_factory) -> None:
         db.close()
 
 
-def get_all_model_comparisons() -> List[ModelComparisonItem]:
+def get_all_model_comparisons(db: Session) -> List[ModelComparisonItem]:
+    """Model comparison computed from the forecasts that actually ran.
+
+    Every number here is aggregated from ``forecast_results`` for the next
+    future months: MAPE and confidence come from the persisted rows, so the page
+    cannot show a benchmark that no run produced.
     """
-    Returns reference benchmark comparison across supported forecasting approaches.
-    Live per-machine results use persisted MAPE/confidence from the actual runs.
-    """
-    return [
-        ModelComparisonItem(
-            model_name="Facebook Prophet",
-            model_type="Additive Regression / Time Series",
-            mape=5.8,
-            rmse=2.1,
-            r2_score=0.94,
-            training_time_sec=1.4,
-            confidence_score=94.2,
-            status="Selected",
-            strengths="Automatic multi-seasonal decomposition, hotel procurement spike handling, holiday calendar support",
-            selected_for="Primary production demand engine for all standard industrial washers & dryers",
-        ),
-        ModelComparisonItem(
-            model_name="Random Forest Regressor",
-            model_type="Ensemble / Decision Trees",
-            mape=7.4,
-            rmse=2.8,
-            r2_score=0.91,
-            training_time_sec=0.8,
-            confidence_score=92.6,
-            status="Runner-up",
-            strengths="Non-linear feature interactions, robust to outliers and erratic regional orders",
-            selected_for="Automatic fallback if Prophet MAPE exceeds 15% threshold",
-        ),
-        ModelComparisonItem(
-            model_name="ARIMA / SARIMAX",
-            model_type="Autoregressive Integrated Moving Average",
-            mape=9.2,
-            rmse=3.5,
-            r2_score=0.86,
-            training_time_sec=0.4,
-            confidence_score=88.5,
-            status="Available",
-            strengths="Fast statistical baseline, strong stationary lag modeling",
-            selected_for="Rapid historical backtesting benchmark",
-        ),
-        ModelComparisonItem(
-            model_name="LSTM Neural Network",
-            model_type="Deep Learning / Recurrent",
-            mape=11.5,
-            rmse=4.2,
-            r2_score=0.81,
-            training_time_sec=14.5,
-            confidence_score=84.0,
-            status="Available",
-            strengths="High-capacity long sequence pattern discovery",
-            selected_for="Experimental long-range (12+ month) capacity planning",
-        ),
-    ]
+    rows = (
+        db.query(
+            ForecastResult.model_used,
+            func.avg(ForecastResult.mape_score),
+            func.avg(ForecastResult.confidence_pct),
+            func.count(func.distinct(ForecastResult.machine_id)),
+            func.count(ForecastResult.id),
+        )
+        .filter(ForecastResult.forecast_month >= date.today())
+        .group_by(ForecastResult.model_used)
+        .all()
+    )
+    if not rows:
+        return []
+
+    best_mape = min(float(r[1] or 0.0) for r in rows)
+    items: List[ModelComparisonItem] = []
+    for model_used, avg_mape, avg_conf, machines, points in rows:
+        mape = round(float(avg_mape or 0.0), 2)
+        is_baseline = "Baseline" in (model_used or "")
+        items.append(
+            ModelComparisonItem(
+                model_name=model_used,
+                model_type="Statistical baseline" if is_baseline else "Trained time-series model",
+                mape=mape,
+                confidence_score=round(float(avg_conf or 0.0), 1),
+                status="Selected" if mape == best_mape else "Runner-up",
+                strengths=f"Persisted for {machines} machine(s), {points} forecast month(s)",
+                selected_for="Lowest measured MAPE across the current forecast set",
+            )
+        )
+    return sorted(items, key=lambda i: i.mape)

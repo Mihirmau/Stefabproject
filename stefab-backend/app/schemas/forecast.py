@@ -48,10 +48,12 @@ class ForecastSummaryItem(BaseModel):
 class ModelComparisonItem(BaseModel):
     model_name: str
     model_type: str
+    # Only metrics persisted by the forecast runs are reported. RMSE/R2/training
+    # time are not stored, so they stay None instead of being invented.
     mape: float
-    rmse: float
-    r2_score: float
-    training_time_sec: float
+    rmse: Optional[float] = None
+    r2_score: Optional[float] = None
+    training_time_sec: Optional[float] = None
     confidence_score: float
     status: str  # Selected, Runner-up, Available
     strengths: str

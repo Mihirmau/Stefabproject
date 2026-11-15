@@ -130,7 +130,7 @@ function buildInsights({ inventory, components, regional, segments, forecast }) 
     insights.push({
       icon: 'clock', color: 'navy', impact: 'Low',
       category: 'Forecast Model', confidence: avgConf,
-      title: `Prophet forecasts refreshed for ${forecast.length} models (avg confidence ${avgConf}%)`,
+      title: `Forecasts refreshed for ${forecast.length} models (avg confidence ${avgConf}%)`,
       body: `Latest generation persisted to the forecast table: ${forecast[0]?.months?.[0]?.month} through ${forecast[0]?.months?.[forecast[0].months.length - 1]?.month}.`,
       timestamp: `Live · ${now}`,
     });
@@ -210,7 +210,7 @@ export default function AIInsights() {
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-teal-50 border border-teal-200 rounded-lg">
               <div className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
-              <span className="text-xs font-semibold text-teal-700">Live DB · Prophet AI</span>
+              <span className="text-xs font-semibold text-teal-700">Live DB · ML engine</span>
             </div>
             <button onClick={fetchData} className="btn-secondary text-xs"><RefreshCw size={12} /> Refresh</button>
           </div>
@@ -293,7 +293,7 @@ export default function AIInsights() {
           <div>
             <p className="font-bold text-navy-900">Insights computed live from the database</p>
             <p className="text-xs text-gray-500 mt-0.5">
-              Inventory snapshots, regional &amp; segment demand, and persisted Prophet forecast results — refreshed every load
+              Inventory snapshots, regional &amp; segment demand, and persisted forecast results — refreshed every load
             </p>
           </div>
         </div>

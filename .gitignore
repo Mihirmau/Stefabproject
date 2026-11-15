@@ -31,3 +31,8 @@ stefab-backend/uvicorn_test.log
 stefab-planning/vite_test.log
 
 stefab-planning/vite.out
+
+# Demo-day credentials and local backups stay out of git
+*.local.md
+.demo-accounts.json
+backups/

@@ -37,11 +37,13 @@ router = APIRouter(prefix="/forecast", tags=["Demand Forecasting & ML"])
 @router.get("/comparison", response_model=List[ModelComparisonItem])
 def get_model_benchmarks(
     current_user: User = Depends(require_role([UserRole.ADMIN, UserRole.PRODUCTION_MANAGER])),
+    db: Session = Depends(get_db),
 ):
     """
-    Returns benchmark comparison metrics across Prophet, Random Forest, ARIMA, and LSTM models.
+    Returns the model comparison aggregated from the persisted forecast results
+    (MAPE and confidence of the models that actually ran).
     """
-    return get_all_model_comparisons()
+    return get_all_model_comparisons(db)
 
 
 @router.get("/summary", response_model=List[ForecastSummaryItem])

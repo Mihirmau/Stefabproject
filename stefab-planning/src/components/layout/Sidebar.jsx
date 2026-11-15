@@ -131,7 +131,7 @@ export default function Sidebar({ isOpen }) {
           <div className="w-2 h-2 rounded-full bg-emerald-500 pulse-dot flex-shrink-0"></div>
           <div>
             <p className="text-xs font-semibold text-navy-900">PostgreSQL + ML Active</p>
-            <p className="text-[10px] text-gray-500">Prophet Engine · 94.2% acc.</p>
+            <p className="text-[10px] text-gray-500">Live database · ML forecast</p>
           </div>
         </div>
         <p className="text-center text-[10px] text-gray-400">Stefab Planning v2.0.0 Production</p>

@@ -44,12 +44,17 @@ logger.add(
 # Setup SlowAPI Limiter
 limiter = Limiter(key_func=get_remote_address, default_limits=[f"{settings.RATE_LIMIT_PER_MINUTE}/minute"])
 
+# Interactive docs and the raw schema are a development aid: they enumerate every
+# endpoint and payload. A public demo deployment serves neither.
+_DOCS_ENABLED = settings.APP_ENV.strip().lower() not in ("production", "prod")
+
 app = FastAPI(
     title="Stefab Smart Demand & Production Planning API",
     description="Production-grade REST API and Machine Learning service for Stefab industrial laundry equipment demand planning, inventory optimization, and BOM requirements.",
     version="2.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _DOCS_ENABLED else None,
+    redoc_url="/redoc" if _DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if _DOCS_ENABLED else None,
 )
 
 app.state.limiter = limiter
@@ -133,6 +138,5 @@ def root():
         "system": "Stefab Smart Demand & Production Planning API",
         "version": "2.0.0",
         "status": "online",
-        "documentation": "/docs",
         "health_check": "/health",
     }
