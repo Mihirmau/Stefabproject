@@ -5,6 +5,12 @@ Generated 2026-11-15. Neon was **not** written to and stays at revision `009` as
 
 ---
 
+## 0. Easiest start (no typing)
+
+Double-click **START-DEMO.bat** in this folder (stefab-planning). It launches Docker Desktop
+if it is closed, waits for the engine, starts everything and prints the public link.
+Leave the window open; press any key to close it.
+
 ## 1. The link
 
 > **Quick tunnels are ephemeral.** Cloudflare can revoke a `*.trycloudflare.com` hostname at
@@ -12,7 +18,7 @@ Generated 2026-11-15. Neon was **not** written to and stays at revision `009` as
 > (tunnel log: `Unauthorized: Tunnel not found`). Fix: re-run `start-demo.ps1` — it creates a
 > fresh tunnel and rewrites `PUBLIC_URL`. The link below is the current one.
 
-**Public URL:** https://publishers-graduated-knight-bite.trycloudflare.com
+**Public URL:** https://task-memories-compilation-chester.trycloudflare.com
 
 Refresh / rotate it (a tunnel restart always changes the URL):
 
