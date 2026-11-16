@@ -7,12 +7,15 @@ $total = 0
 function Step($msg) { $script:total++; Write-Host "[$script:total] $msg" -ForegroundColor Cyan }
 
 Step "Checking Docker Desktop"
-if (-not (docker info 2>$null)) {
+function Test-Engine { docker info --format '{{.ServerVersion}}' 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) }
+if (-not (Test-Engine)) {
   Write-Host "   engine not running, starting Docker Desktop..."
   Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-  $deadline = (Get-Date).AddMinutes(4)
-  while (-not (docker info 2>$null)) {
-    if ((Get-Date) -gt $deadline) { throw "Docker Desktop did not start. Open it manually, then re-run." }
+  $deadline = (Get-Date).AddMinutes(5)
+  while (-not (Test-Engine)) {
+    if ((Get-Date) -gt $deadline) {
+      throw "Docker Desktop's engine is not running. Open 'Docker Desktop' from the Start menu, wait until it says 'Engine running', then re-run this script."
+    }
     Start-Sleep -Seconds 6
   }
 }
