@@ -86,6 +86,10 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:5173",
     ]
+    # Host-header allowlist. Empty (or "*") means no restriction, which keeps
+    # loopback, LAN and tunnel access working on a fresh install. Set it to the
+    # public hostname plus localhost once that hostname is fixed.
+    ALLOWED_HOSTS: Union[List[str], str] = []
     RATE_LIMIT_PER_MINUTE: int = 60
 
     # ------------------------------------------------------------------
@@ -105,7 +109,7 @@ class Settings(BaseSettings):
     # Production is in Delhi by default.
     DEFAULT_BRANCH_CODE: str = "DEL"
 
-    @field_validator("CORS_ORIGINS", mode="before")
+    @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
         if isinstance(v, str):

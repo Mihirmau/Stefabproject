@@ -25,19 +25,28 @@ if ($Url -notmatch '^https?://') { throw "URL must start with http:// or https:/
 # curl-based checks working against the tunnel host.
 $origins = "$Url,$($Url.Replace('https://','http://'))"
 
+# Host-header allowlist: the public hostname plus the loopback names the
+# container healthcheck and local operators use. Without the public host here a
+# hard 400 ("Invalid host header") would replace the app.
+$publicHost = ([uri]$Url).Host
+$allowedHosts = "$publicHost,localhost,127.0.0.1,backend"
+
 $lines = Get-Content $envFile
-$seenUrl = $false; $seenCors = $false
+$seenUrl = $false; $seenCors = $false; $seenHosts = $false
 $out = foreach ($line in $lines) {
   if ($line -match '^\s*PUBLIC_URL=') { $seenUrl = $true; "PUBLIC_URL=$Url" }
   elseif ($line -match '^\s*CORS_ORIGINS=') { $seenCors = $true; "CORS_ORIGINS=$origins" }
+  elseif ($line -match '^\s*ALLOWED_HOSTS=') { $seenHosts = $true; "ALLOWED_HOSTS=$allowedHosts" }
   else { $line }
 }
 if (-not $seenUrl) { $out += "PUBLIC_URL=$Url" }
 if (-not $seenCors) { $out += "CORS_ORIGINS=$origins" }
+if (-not $seenHosts) { $out += "ALLOWED_HOSTS=$allowedHosts" }
 Set-Content -Path $envFile -Value $out -Encoding UTF8
 
 Write-Host "PUBLIC_URL set to $Url"
 Write-Host "CORS_ORIGINS set to $origins"
+Write-Host "ALLOWED_HOSTS set to $allowedHosts"
 
 if (-not $NoRestart) {
   Push-Location $root

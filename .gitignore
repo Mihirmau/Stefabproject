@@ -36,3 +36,6 @@ stefab-planning/vite.out
 *.local.md
 .demo-accounts.json
 backups/
+
+# Autostart / transcript logs
+stefab-planning/logs/

@@ -3,6 +3,7 @@ from math import ceil
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
@@ -46,7 +47,8 @@ def _format_bytes(num: Optional[int]) -> Optional[str]:
 @router.get("/health", response_model=HealthResponse)
 def health_check():
     """
-    Public health check endpoint reporting API, database, and cache subsystem health.
+    Liveness probe: reports API, database and cache health without failing the
+    process. Container healthchecks use /ready instead.
     """
     db_ok = check_db_connection()
     redis_ok = is_redis_healthy()
@@ -58,6 +60,31 @@ def health_check():
         database_connected=db_ok,
         redis_connected=redis_ok,
         timestamp=utcnow(),
+    )
+
+
+@router.get("/ready")
+def readiness_check():
+    """Readiness probe: 200 only when the API can actually serve requests.
+
+    The database is mandatory (without it every business endpoint fails), so an
+    unreachable database returns 503 and the container is taken out of rotation.
+    Redis is optional by design - the app falls back to an in-process cache - so
+    it is reported but does not make the service unready.
+    """
+    db_ok = check_db_connection()
+    redis_ok = is_redis_healthy()
+    ready = bool(db_ok)
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "status": "ready" if ready else "not_ready",
+            "api_version": APP_VERSION,
+            "database_connected": db_ok,
+            "redis_connected": redis_ok,
+            "timestamp": utcnow().isoformat(),
+        },
     )
 
 

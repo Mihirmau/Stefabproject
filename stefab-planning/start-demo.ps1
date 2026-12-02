@@ -29,11 +29,13 @@ Pop-Location
 if ($upExit -ne 0) { Write-Host $upLog; throw "docker compose up failed (exit $upExit)" }
 Write-Host "   stack up"
 
-Step "Waiting for the API health check"
+Step "Waiting for the API readiness check"
+# /ready fails (503) while the database is unreachable, /health answers 200 even
+# then; gating on the readiness probe is what proves the app can serve requests.
 $deadline = (Get-Date).AddMinutes(3); $health = $null
 do {
   Start-Sleep -Seconds 3
-  try { $health = Invoke-RestMethod 'http://127.0.0.1:8080/api/health' -TimeoutSec 10 } catch { $health = $null }
+  try { $health = Invoke-RestMethod 'http://127.0.0.1:8080/api/ready' -TimeoutSec 10 } catch { $health = $null }
 } until ($health -or (Get-Date) -gt $deadline)
 if (-not $health) { throw "API did not become healthy. Run: docker compose logs backend" }
 Write-Host "   status=$($health.status) database=$($health.database_connected) redis=$($health.redis_connected)"
@@ -61,9 +63,9 @@ Step "Applying the URL and restarting the backend"
 
 Step "Verifying the public link"
 try {
-  $pub = Invoke-RestMethod "$url/api/health" -TimeoutSec 45
-  Write-Host "   public health: $($pub.status), database=$($pub.database_connected)"
-} catch { Write-Warning "Public health check failed yet; the tunnel can need ~20s to propagate." }
+  $pub = Invoke-RestMethod "$url/api/ready" -TimeoutSec 45
+  Write-Host "   public readiness: $($pub.status), database=$($pub.database_connected)"
+} catch { Write-Warning "Public readiness check failed yet; the tunnel can need ~20s to propagate." }
 
 Write-Host ""
 Write-Host "===============================================" -ForegroundColor Green

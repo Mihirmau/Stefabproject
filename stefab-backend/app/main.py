@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from loguru import logger
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -92,6 +93,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Host-header allowlist. Only active when an operator configures it; loopback
+# names are always permitted so container healthchecks never fail on it.
+_INTRINSIC_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "[::1]", "testserver")
+
+
+def _trusted_hosts() -> list:
+    configured = [
+        str(host).strip() for host in (settings.ALLOWED_HOSTS or []) if str(host).strip()
+    ]
+    if not configured or "*" in configured:
+        return []
+    for host in _INTRINSIC_ALLOWED_HOSTS:
+        if host not in configured:
+            configured.append(host)
+    return configured
+
+
+if _trusted_hosts():
+    # Added last so it is the outermost middleware: a request carrying a foreign
+    # Host header is rejected before it reaches routing or the database.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_trusted_hosts())
 
 # 3. Register API Routers
 app.include_router(auth_router)

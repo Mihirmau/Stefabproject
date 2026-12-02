@@ -468,3 +468,63 @@ Executed against the running Compose stack on this Windows/Docker Desktop host, 
 - **Re-verified the Compose stack after the migration edits:** `alembic upgrade head` is a no-op at `009_forecast_jobs (head)`, `/api/health` healthy, Stage 7 API suite still green (`7 passed, 1 warning in 40.01s`). **Live Neon remains untouched at `003`** — the script is the approved path and still needs the operator's credentials plus the confirmation token.
 - **Live Neon upgraded to `009` (done, with approval):** `upgrade_live_neon.ps1` backed up Neon (`stefab_live_20261114_212750.dump`, 98,342 bytes, SHA256 `EE63D7…`), rehearsed on a `postgres:18-alpine` copy (all rows preserved), then upgraded live after the `UPGRADE LIVE neondb` token. Result: `live revision now: 009_forecast_jobs (head)`, counts unchanged (`orders=789, users=4, inventory_levels=31, component_stock=9, forecast_results=64, machines=10, components=8, audit_logs=14`). The app now runs against Neon: `docker compose` backend `DATABASE_URL` comes from `APP_DATABASE_URL` in `stefab-planning/.env`, verified through the public URL with `totalOrders=789`, `totalUnitsSold=4407` and 5 populated regions.
 - **Client-version requirement found during the live run:** Neon runs PostgreSQL 18.7, so `pg_dump 16` aborts with `server version mismatch`. The script now defaults to `postgres:18-alpine`, waits for a real query (not just `pg_isready`, which succeeds during initdb) and retries the rehearsal restore up to three times.
+
+## Phase 2 - Company-host deployment package (implemented, statically verified only)
+
+### What changed
+- `docker-compose.yml`: log rotation (10 MB x 5) on every service; `APP_DATABASE_URL` / `APP_MIGRATION_DATABASE_URL` / `DB_SSLMODE` / `DB_REQUIRE_NON_SUPERUSER` passthrough; `depends_on: db` is now `required: false` so external-database mode starts without the bundled database; new one-shot `migrate` service (profile `tools`) that runs Alembic as the owner role; new named-tunnel `tunnel` service (profile `tunnel`, `CLOUDFLARE_TUNNEL_TOKEN`); backend healthcheck now `/ready`; `init: true` and `stop_grace_period` on backend; `FRONTEND_BIND` defaults to loopback.
+- `nginx.conf`: `client_max_body_size 30m` (the 1 MB default rejected every real import); forwarded-proto map so TLS termination is visible to the API (HSTS/secure cookies); `proxy_request_buffering off` and 300 s timeouts for uploads; `server_tokens off`.
+- `stefab-backend/app/routers/system.py`: new `GET /ready` - 503 while PostgreSQL is unreachable, Redis reported but not gating; `/health` stays the liveness probe.
+- `stefab-backend/app/config.py`, `app/main.py`: `ALLOWED_HOSTS` setting enforced by `TrustedHostMiddleware` only when configured; loopback names always allowed; empty or `*` disables it.
+- `stefab-backend/scripts/backup_local.ps1`: reads `DATABASE_URL` from the running backend container, so it dumps the database the API actually uses (bundled or external), refuses to guess, runs the dump in a throwaway `postgres:18-alpine` client on the compose network, verifies it with `pg_restore --list`, keeps SHA256 + retention, and redacts the URL from errors.
+- `stefab-backend/scripts/restore_drill.ps1`: restores into a disposable container and compares row counts; no scratch database is created on the live server any more.
+- `stefab-planning/scripts/tunnel-up.ps1` and `.bat`: start the named tunnel, detect a rejected connector token, optionally apply the public URL.
+- `stefab-planning/scripts/set_public_url.ps1`: also maintains `ALLOWED_HOSTS` alongside `PUBLIC_URL` and `CORS_ORIGINS`.
+- `stefab-planning/start-demo.ps1`: readiness gate now uses `/api/ready`.
+- `.github/workflows/ci.yml`: backend byte-compile, import, Alembic history and offline schema; frontend `npm ci` + build plus a demo-credential scan of the bundle; SHA-tagged image builds with no registry push.
+- `DEPLOYMENT.md`: PG16 to PG18, migrate service, readiness vs liveness, mode-aware backup/restore, log rotation, external-database mode, host-header allowlist, port defaults, honest reboot limitation, Neon corrected from "live at 003" to read-only backup at 009, and new sections 11-13 (staging vs production, handover acceptance test, known gaps).
+
+### Checks actually run (on this machine, 2026-12-02)
+- `python -m compileall -q app alembic` exited 0; `python -c "import app.main"` printed `IMPORT_OK`.
+- Readiness/trusted-host suite (`stefab-planning/scripts/_verify_phase2.py`, backend venv): `RESULT: all checks passed` - `/ready` and `/health` registered, 503 when the database is down, Redis down does not change that, 200 when it is up, `/health` stays 200/degraded, `ALLOWED_HOSTS` empty or `*` disables enforcement, a configured hostname is allowed, loopback never duplicated.
+- `docker compose config --quiet` (with CI placeholder secrets) exited 0; parsed services: `backend, db, frontend, migrate, redis, tunnel`; `backend.depends_on.db` = `{condition: service_healthy, required: false}`.
+- `ci.yml` parses (`jobs: backend, frontend, images`).
+- nginx: `client_max_body_size 30m` and the forwarded-proto map are present.
+- PowerShell parser: `start-demo.ps1`, `set_public_url.ps1`, `tunnel-up.ps1`, `backup_local.ps1`, `restore_drill.ps1` all `PARSE OK` (`PS_PARSE=PASS`).
+
+### Not verified (needs the real host or account)
+- No container was built or run: Docker Desktop's engine is not running on this machine today, so `docker compose up`, the `/ready` healthcheck, image builds and the CI workflow were not executed.
+- The named tunnel, DNS record, certificate and Cloudflare Access can only be proven on Stefab's Cloudflare account and domain; `tunnel-up.ps1` was syntax-checked only.
+- No reboot was performed, so the Windows unattended-boot limitation is documented, not solved (section 7 of `DEPLOYMENT.md`).
+- `backup_local.ps1` / `restore_drill.ps1` were not run against a live database here (they need the running stack); their connection target and drill container changed, their SQL did not.
+- No browser click-through was done for the frontend; no application code changed.
+
+
+### Runtime verification (2026-12-02, this host - Docker Desktop running)
+
+This supersedes the "Not verified" list above for the runtime items.
+
+- **Stack rebuilt and recreated:** `docker compose up -d --build --wait` exit 0; `backend`, `db`, `redis`, `frontend` all `Up (healthy)`. The running containers now carry the Phase 2 image and config (previously they were only restarted, so `/ready` was 404 and the healthcheck was still `/health`).
+- **Migration service:** `docker compose run --rm migrate` exit 0, database already at `009_forecast_jobs (head)`.
+- **Readiness:** `GET /api/ready` -> 200 `{"status":"ready","database_connected":true}` both directly on `127.0.0.1:8001/ready` and through nginx on `/api/ready`; backend healthcheck is now `curl -fsS http://localhost:8000/ready`.
+- **Failure and recovery (acceptance #8):** `docker stop` the database -> `/api/ready` 503 `not_ready`, `/api/health` 200 `degraded`; `docker start` -> `/api/ready` 200 again within ~5 s with no redeploy or backend restart.
+- **Host allowlist:** `Host: evil.example.com` -> 400, `Host: localhost` -> 200, so `TrustedHostMiddleware` is active in production config.
+- **Public HTTPS end to end:** the connector registered (`Registered tunnel connection ... location=bom06 protocol=quic`); `scripts/set_public_url.ps1 -FromTunnel` wrote `PUBLIC_URL`, `CORS_ORIGINS` and `ALLOWED_HOSTS`; `https://<quick-tunnel>/` 200 with the correct `<title>`, `/api/ready` 200, `/api/health` 200.
+- **Backup:** `backup_local.ps1` -> `stefab_local_20261202_195829.dump`, 132,518 bytes, SHA256 written, retention applied.
+- **Restore drill (acceptance #9):** `RESTORE_DRILL=PASS (counts identical)` - live and restored: `orders=801, users=7, forecast_results=64, inventory_levels=31, branches=3`; the disposable container was removed and the live database was never written.
+- **Sign-in and branch isolation (acceptance #4, API level):** `admin@stefab.in` -> role `admin`, branches `DEL, MUM, PUN`, 801 orders; `pm.delhi@stefab.in` -> `production_manager`, 801 orders; `pm.mumbai@stefab.in` -> `branch_code=MUM`, 0 orders; `pm.pune@stefab.in` -> `branch_code=PUN`, 0 orders. A login with an illegal `display_name` is rejected with 422 before authentication. `/branches` intentionally lists active branches for context (docstring in `app/routers/branches.py`), it is not a data-scoping endpoint.
+- **Named-tunnel guard:** `tunnel-up.ps1` with no token refuses with an explicit message and starts nothing.
+
+- **Autostart after sign-in:** `scripts/install-autostart.ps1` / `.bat` registers the per-user task "Stefab Planning Autostart" (at sign-in + 2 min, runs `start-demo.ps1`, log in `logs/autostart.log`). Registered and inspected, **not** proven by a reboot.
+#### Defects found and fixed while running it
+1. `docker-compose.yml` - `TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?...}` made **every** `docker compose up` fail, because Compose interpolates the whole file even for services whose profile is not enabled. Now `${CLOUDFLARE_TUNNEL_TOKEN:-}` plus a startup check inside the connector that exits with a clear message when the token is empty.
+2. `backup_local.ps1` - the `pg_dump` container wrote to `/backups` without a `-v "${BackupDir}:/backups"` mount, so every backup failed with `could not open output file`. Mount added.
+3. `restore_drill.ps1` - the `sh -c 'psql "$STEFAB_DUMP_URL" -tAc "$STEFAB_COUNTS_Q"'` form lost its inner quotes under Windows PowerShell 5.1, so `psql` saw the query split on spaces and the drill aborted. Replaced with a shell-free `psql -tAc` call using `PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE`.
+4. `DEPLOYMENT.md` - the named-tunnel procedure was only mentioned as a known gap; new section 5.1 documents the Cloudflare steps, the token location, the `stefab-tunnel` quick-connector name clash, and the requirement to prove the hostname from outside the office network.
+
+#### Still not verified
+- **Named tunnel, DNS record, certificate and Cloudflare Access:** no `CLOUDFLARE_TUNNEL_TOKEN` exists in `.env`, so only a quick tunnel was proven. The permanent `https://planning.<domain>` needs Stefan's Cloudflare account.
+- **Acceptance #5 (import a multi-megabyte spreadsheet) and #6 (run a forecast):** not executed, because both write to the live company database. The 30 MB nginx limit and the upload exemption from the 2 MB API body limit are configured but untested with a real file.
+- **Cold reboot (#1/#11):** not performed; Docker Desktop still needs an interactive login (section 7 of `DEPLOYMENT.md`).
+- **CI workflow:** `.github/workflows/ci.yml` still has not run on GitHub runners.
+- **Frontend:** not clicked through in a browser; only HTTP 200 / HTML title and the API were checked.

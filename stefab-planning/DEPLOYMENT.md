@@ -14,7 +14,7 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
 
 ## 2. Package contents (key files)
 
-- `stefab-planning/docker-compose.yml` — services: `db` (Postgres 16), `redis`, `backend` (FastAPI), `frontend` (Nginx + built React SPA).
+- `stefab-planning/docker-compose.yml` — services: `db` (Postgres 18), `redis`, `backend` (FastAPI), `frontend` (Nginx + built React SPA), plus two opt-in services: `migrate` (one-shot Alembic upgrade, profile `tools`) and `tunnel` (named Cloudflare Tunnel connector, profile `tunnel`).
 - `stefab-planning/Dockerfile`, `stefab-planning/nginx.conf` — frontend image (`/api` proxied to backend).
 - `stefab-backend/Dockerfile` — backend image.
 - `stefab-planning/.env.docker.example` — environment template.
@@ -38,10 +38,10 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
 
 3. **Apply migrations (Alembic, required)**
    ```powershell
-   docker compose run --rm backend alembic -c alembic.ini upgrade head
-   docker compose run --rm backend alembic -c alembic.ini current   # expect 009_forecast_jobs (head)
+   docker compose run --rm migrate                                   # alembic upgrade head
+   docker compose run --rm backend alembic -c alembic.ini current     # expect 009_forecast_jobs (head)
    ```
-   Migrations must be applied before serving traffic (the API starts fine but tables do not exist until this step). Verify on an empty DB and on a copy of existing data before upgrading any real dataset.
+   The `migrate` service runs as the owner role (`MIGRATION_DATABASE_URL`, falling back to `DATABASE_URL`) and is deliberately **not** part of `up`: a rollout never races a schema change. Migrations must be applied before serving traffic (the API starts fine but tables do not exist until this step). Verify on an empty DB and on a copy of existing data before upgrading any real dataset.
 
 4. **Seed (optional, first-time/dev)**
    ```powershell
@@ -53,8 +53,9 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
 
 5. **Verify**
    - Frontend: `http://localhost:8080` (default) — the SPA login page loads
-   - API health through the proxy: `http://localhost:8080/api/health` → `{"status":"healthy","database_connected":true,"redis_connected":true,...}`
-   - Direct API health (loopback only): `http://127.0.0.1:8000/health`
+   - API readiness through the proxy: `http://localhost:8080/api/ready` → `{"status":"ready","database_connected":true,...}` (200). `/api/health` is the liveness variant and stays 200 even when the database is down.
+   - Direct API readiness (loopback only): `http://127.0.0.1:8000/ready`
+   - `docker compose ps` must show `healthy` — the backend container is only marked healthy when `/ready` returns 200.
    - Log in with a seeded account and confirm Dashboard/System Status load; deep links such as `/system-status` work (nginx SPA fallback).
 
 ## 4. Docker Compose behavior
@@ -66,22 +67,64 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
 - **Backup path mount:** `${HOST_BACKUP_PATH:-./backups}` on the host is mounted to `/backups` in the `db` container. Use this for `pg_dump` outputs accessible from Windows.
 - **Redis:** included for forecast caching; `/health` reports `redis_connected: true`. The app still falls back to in-memory cache if Redis is unavailable, and forecast execution remains in-process by design.
 - **Frontend build arg:** `VITE_API_URL` (default `/api`) is baked into the bundle at build time; change it only if the API is served from a different origin/path.
+- **Readiness vs liveness:** `/ready` returns 503 while PostgreSQL is unreachable and is what the container healthcheck uses, so nginx is never put in front of an API that cannot serve requests. `/health` is the liveness probe and always answers 200 with a `degraded` status, which is what the watchdog and the System Status page read.
+- **Log rotation:** every service uses the `json-file` driver capped at 10 MB x 5 files. Without it an unattended host slowly fills its disk with container logs.
+- **External database mode:** set `APP_DATABASE_URL` (runtime role) and `APP_MIGRATION_DATABASE_URL` (owner role) in `.env`, then start without the bundled database: `docker compose up -d --build --wait backend frontend redis`. `depends_on: db` is declared `required: false`, so nothing blocks on a service that is not running. `DB_SSLMODE` defaults to `disable` for the compose network; an `sslmode` already inside the URL (Neon) always wins.
+- **Upload limit:** nginx allows 30 MB per request (`client_max_body_size`), above the API's 25 MB import cap. The nginx 1 MB default used to reject every real spreadsheet.
+- **Host header allowlist:** `ALLOWED_HOSTS` is empty (no restriction) by default. Once the public hostname exists, `scripts/set_public_url.ps1` writes it there together with `localhost,127.0.0.1,backend`; loopback names are always accepted so a container healthcheck can never be broken by it.
+- **Ports:** `FRONTEND_BIND` now defaults to `127.0.0.1`. Employees use the public hostname, not the host port; set `FRONTEND_BIND=0.0.0.0` only when LAN access to port 8080 is genuinely wanted.
 
 ## 5. Backups and restore (evidence-driven)
 
-- **Backup (inside compose network / from host tools):**
+- **Backup (any deployment mode):** `stefab-backend/scripts/backup_local.ps1` (wrapper `backup_local.bat`, scheduled as the daily 02:00 task "Stefab Daily Backup").
+  It reads `DATABASE_URL` from the running `backend` container, so it always dumps the database the API is actually using — bundled or external — and refuses to run rather than guess. The dump is produced by a throwaway `postgres:18-alpine` client joined to the compose network, so no host `pg_dump` is needed and the client major version always matches the server.
   ```powershell
-  docker compose exec db pg_dump -U <POSTGRES_USER> -d <POSTGRES_DB> -Fc -f /backups/stefab_backup.dump
+  cd stefab-backend
+  ./scripts/backup_local.ps1
+  ./scripts/backup_local.ps1 -BackupDir D:/stefab-backups -RetentionDays 30
   ```
-  The dump will appear in `HOST_BACKUP_PATH` on Windows. Existing wrappers: `stefab-backend/scripts/backup.ps1` and `backup.bat` (require `pg_dump` in PATH or `DATABASE_URL`/`MIGRATION_DATABASE_URL`).
+  Each run writes `stefab_local_<stamp>.dump` plus a `.sha256`, verifies the archive with `pg_restore --list` (an unreadable dump fails the run), and prunes files older than the retention window. The connection URL is never printed.
 
-- **Restore:**
+- **Restore drill (run weekly, and after every schema change):** `stefab-backend/scripts/restore_drill.ps1` restores the newest dump into a disposable PostgreSQL container on `127.0.0.1:55440`, compares `orders / users / forecast_results / inventory_levels / branches` against the live database, prints `RESTORE_DRILL=PASS`, and removes the container. **The live database is never written to** — no scratch database is created on the live server, which matters when live is a managed instance such as Neon.
   ```powershell
-  docker compose exec db pg_restore -U <POSTGRES_USER> -d <POSTGRES_DB> --clean --if-exists /backups/stefab_backup.dump
+  ./scripts/restore_drill.ps1
+  ./scripts/restore_drill.ps1 -DumpFile C:/backups/stefab_local_20261120_020000.dump
   ```
-  Or use `restore.ps1`/`restore.bat`. Always restore into an isolated/target database and verify application health and row counts before treating as authoritative.
 
-- **Round-trip expectation:** take backup, restore to a separate disposable DB, run `alembic current`/health checks and spot-check key counts before cutover. Record actual outputs in `STATUS.md` or your run log.
+- **Restoring over the bundled database** (replaces data — only after a passing drill and with the stack's owners informed):
+  ```powershell
+  docker cp ./stefab_local_<stamp>.dump <db-container>:/tmp/restore.dump
+  docker compose exec -T db pg_restore -U stefab_app -d stefab --clean --if-exists --no-owner /tmp/restore.dump
+  ```
+  Then run `/ready`, `alembic current`, and repeat the drill's count comparison before declaring recovery complete.
+
+## 5.1 Permanent HTTPS hostname (named Cloudflare Tunnel)
+
+`trycloudflare` quick tunnels are demo-only: the URL changes on every restart
+and the hostname belongs to nobody. Production uses a named tunnel on a
+Stefab-owned domain, one outbound-only connector container, and no inbound port
+opened on the host.
+
+1. In Cloudflare Zero Trust -> Networks -> Tunnels, create a tunnel, add a public
+   hostname (e.g. `planning.stefab.in` -> `http://frontend:80`, the compose
+   service name inside the stack), and copy its connector token.
+2. Put the token in `stefab-planning/.env` as `CLOUDFLARE_TUNNEL_TOKEN=...`.
+   It is a credential: `.env` only, never committed, never pasted into a ticket.
+3. Remove any demo connector that is still running (`docker rm -f stefab-tunnel`;
+   the compose service is named `tunnel`, so both would answer at once), then:
+   `powershell -ExecutionPolicy Bypass -File scripts/tunnel-up.ps1 -Hostname planning.stefab.in`
+   The script refuses to start without a token, waits for
+   `Registered tunnel connection`, and fails loudly if Cloudflare rejects it.
+4. On success it calls `scripts/set_public_url.ps1`, which writes `PUBLIC_URL`,
+   `CORS_ORIGINS` and `ALLOWED_HOSTS` and restarts the backend. A hostname that
+   is missing from `ALLOWED_HOSTS` is answered with **400** by
+   `TrustedHostMiddleware`, so this ordering matters.
+5. Plain `docker compose up` never needs the token. The connector is profile
+   gated (`--profile tunnel`) and the token is only read when that profile
+   starts; a missing token makes the connector fail with an explicit message
+   instead of breaking every other command.
+6. Prove it from **outside** the office network: `https://<hostname>/api/ready`
+   must return 200 and the certificate must be valid with no browser warning.
 
 ## 6. Updates and rollback
 
@@ -92,14 +135,29 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
 ## 7. Windows operations notes
 
 - **Firewall:** allow inbound TCP to the published frontend port (default 8080) only from trusted networks/users if others must access the machine. Postgres (5432), Redis (6379) and the backend API (8000) are bound to `127.0.0.1` by default and are therefore not reachable from the LAN; do not widen `DB_BIND`/`REDIS_BIND`/`BACKEND_BIND` unless you also firewall and secure them.
-- **Docker Desktop on sign-in:** enable “Start Docker Desktop when you sign in” in Docker Desktop settings if the app must be available after user logon.
+- **Docker Desktop cannot start containers before an interactive sign-in.** `restart: unless-stopped` only works once the engine is running inside a signed-in session, so a Windows box that reboots to the lock screen serves nobody until someone logs on. Choose one before go-live:
+  1. automatic sign-in for a dedicated service account (Autologon/Sysinternals) plus BitLocker and a physically controlled machine, with Docker Desktop set to "Start Docker Desktop when you sign in"; **or**
+  2. host the stack on a small always-on Linux machine (Docker Engine starts at boot, no interactive session needed); **or**
+  3. keep a documented, staffed restart ritual — someone signs in after any reboot, and monitoring covers the gap.
+  This is an IT decision; nothing in this repository can make Docker Desktop start headless on an unattended Windows host. Whichever option is chosen must be proven with a real reboot before the handover acceptance test.
+- **Autostart after sign-in (implemented, not yet reboot-tested):**
+  `scripts/install-autostart.ps1` (double-click `install-autostart.bat`)
+  registers the per-user task **Stefab Planning Autostart**. It runs
+  `start-demo.ps1` two minutes after Dell signs in: start Docker Desktop if the
+  engine is down, `docker compose up -d --wait`, wait for `/api/ready`, recreate
+  the quick tunnel, re-apply `PUBLIC_URL`/`CORS_ORIGINS`/`ALLOWED_HOSTS`.
+  Log: `stefab-planning/logs/autostart.log`. Remove it with `-Uninstall`.
+  It does **not** remove the sign-in requirement - it only removes the manual
+  steps that follow a sign-in. With a named tunnel, point this task at
+  `scripts/tunnel-up.ps1` instead so the hostname stays stable.
 - **Keep machine awake:** for a workstation-hosted deployment, configure Windows Power & sleep settings to prevent sleep during operating hours (or use an always-on host/VM). `restart: unless-stopped` restarts containers after Docker/host restart, but a sleeping machine will not serve users.
 - **WSL2 resources:** if builds/ML runs are slow or killed, increase Docker Desktop WSL2 memory/CPU limits.
 
 ## 8. Migrations and live Neon
 
 - Schema changes go through Alembic only. Verify every migration on an **empty database** and on a **copy of existing data** before applying to live.
-- **Live Neon is currently at `003_role_based_operations`** (per project status); upgrades `004–009` are pending and must be executed only as a separate, human-approved maintenance step with a verified backup/restore plan.
+- **The authoritative database is the company host's PostgreSQL** (volume `stefab_db_data_pg18`, migrations `001`→`009`). Neon is a **read-only backup copy at `009_forecast_jobs`**: this project must not write to it (no migrations, no imports, no application traffic) unless a human deliberately promotes it back, which is a separate approved step with its own backup and rehearsal.
+- Do not point a staging stack at the production database, and do not point any stack at Neon to "test" it.
 
 ## 9. Security checklist
 
@@ -179,3 +237,66 @@ and `MIGRATION_DATABASE_URL`; leave it unset to keep the local database.
 Note: Neon runs PostgreSQL 18, so `upgrade_live_neon.ps1` uses `postgres:18-alpine`
 as its client/rehearsal image. A client older than the server major version
 refuses to dump (`aborting because of server version mismatch`).
+## 11. Staging and production
+
+One compose file, two environments. They differ only in `.env` and the compose
+project name, so a rehearsal exercises the exact artifact that goes live.
+
+**Staging (rehearsal) — restores real data, serves no employees**
+
+1. Same repository checkout, separate `.env`: `POSTGRES_DB=stefab_staging`,
+   `DB_VOLUME_NAME=stefab_db_data_staging`, `FRONTEND_PORT=8081`,
+   `BACKEND_PORT=8001`, `APP_ENV=production`.
+2. `docker compose -p stefab-staging up -d --build --wait`
+3. Restore the latest production dump into the staging database, then
+   `docker compose -p stefab-staging run --rm migrate`.
+4. Run the acceptance list in section 12 against `http://127.0.0.1:8081`.
+
+**Production — the live host**
+
+1. Tag the commit that passed staging (for example `deploy-20261202`).
+2. Images are built from that checkout on the host itself, so the running code
+   always matches a commit; nothing is pulled from an untagged `latest`.
+3. Back up first (`backup_local.ps1`), then `docker compose up -d --build --wait`,
+   then `docker compose run --rm migrate`, then confirm `/api/ready` is 200.
+4. Rollback is `git checkout <previous tag>` followed by the same
+   `up -d --build`. The database is rolled back only through Alembic or a
+   verified dump restore (section 5). Never roll the image back past a migration
+   that dropped a column the older image still reads.
+
+## 12. Handover acceptance test
+
+Run this on the real host, in this order, and record the actual output. Do not
+tick a box because a similar step passed earlier on another machine.
+
+| # | Check | Expected |
+|---|-------|----------|
+| 1 | Cold boot with nobody signed in, wait 5 minutes | The public URL serves the login page — this is the proof the boot strategy in section 7 works |
+| 2 | `https://<hostname>/` | Login page over a valid certificate, no browser warning |
+| 3 | `https://<hostname>/api/ready` | 200 with `database_connected: true` |
+| 4 | Sign in as each role | Name-at-login prompt works; ADMIN sees all branches, a PM sees only its own |
+| 5 | Import a real spreadsheet | Upload of a multi-megabyte file succeeds and appears in history |
+| 6 | Trigger a forecast | Job reaches success and the dashboard shows the new MAPE |
+| 7 | `docker compose ps` | `db`, `redis`, `backend`, `frontend`, `tunnel` all healthy/running |
+| 8 | Stop `db`, wait 60 s, start it again | `/health` reports `degraded` while down, `/ready` returns 503, both recover without a redeploy |
+| 9 | `backup_local.ps1` then `restore_drill.ps1` | `RESTORE_DRILL=PASS` |
+| 10 | Restore that dump into staging | Row counts match production |
+| 11 | Reboot again | Same result as 1 |
+
+## 13. Known gaps carried into production
+
+Stated explicitly so nobody assumes these were solved by code:
+
+- **Windows unattended boot** depends on the section 7 decision. Compose cannot
+  start Docker Desktop before a user signs in.
+- **Named tunnel, DNS record, Cloudflare Access and the certificate** can only be
+  verified on Stefab's Cloudflare account and domain. `scripts/tunnel-up.ps1`
+  starts the connector and fails loudly on a bad token, but the hostname itself
+  must be proven from an outside network.
+- **Least-privilege database roles** are supported (`DB_REQUIRE_NON_SUPERUSER`,
+  `MIGRATION_DATABASE_URL`, `stefab-backend/scripts/bootstrap_db.sql`) but the
+  bundled compose stack still runs a single role. Splitting `stefab_owner`
+  (migrations) from `stefab_app` (runtime) is the recommended first change once
+  the host exists.
+- **Off-site backup copies** are an organisational step. `backup_local.ps1`
+  writes to the host, or to a mounted network path via `-BackupDir`, only.
