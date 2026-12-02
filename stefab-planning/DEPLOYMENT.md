@@ -125,6 +125,16 @@ Setup, once per host:
    backend and verifies `<url>/api/ready`. Pass `-Domain <name>.ngrok-free.dev`
    only if the account is later upgraded to a custom/reserved domain.
 
+Verified live on this host (2026-12-02), `https://womankind-unaware-shape.ngrok-free.dev`:
+
+- `/` serves the SPA (200); a browser first gets ngrok's one-time warning page.
+- `/api/ready` returns 200 with `database_connected` and `redis_connected` true.
+- `POST /api/auth/login` returns 200 with the demo admin account.
+- The scheduled task restarted the agent and the URL stayed **identical**, so the
+  booked link survives restarts.
+- The old `trycloudflare` connector container was removed: only one public path
+  is open.
+
 What this route does and does not solve:
 
 - The URL is stable across restarts, but **the host and the agent must stay
