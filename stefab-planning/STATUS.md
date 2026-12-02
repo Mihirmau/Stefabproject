@@ -516,11 +516,12 @@ This supersedes the "Not verified" list above for the runtime items.
 - **Named-tunnel guard:** `tunnel-up.ps1` with no token refuses with an explicit message and starts nothing.
 
 - **Autostart after sign-in:** `scripts/install-autostart.ps1` / `.bat` registers the per-user task "Stefab Planning Autostart" (at sign-in + 2 min, runs `start-demo.ps1`, log in `logs/autostart.log`). Registered and inspected, **not** proven by a reboot.
+- **Deployment route changed to ngrok (2026-12-02):** `scripts/ngrok-up.ps1/.bat` publishes the stack on the account's static dev domain, writes `PUBLIC_URL`/`CORS_ORIGINS`/`ALLOWED_HOSTS`, and verifies `/api/ready`; `autostart-run.ps1` prefers it and falls back to the Cloudflare quick tunnel. Verified: the unauthenticated path refuses cleanly with instructions (exit 1, no containers touched) with ngrok 3.39.13 installed at `%LOCALAPPDATA%\ngrok`. **Not verified:** the authenticated tunnel, because the ngrok account/authtoken is not set up on this host.
 #### Defects found and fixed while running it
 1. `docker-compose.yml` - `TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?...}` made **every** `docker compose up` fail, because Compose interpolates the whole file even for services whose profile is not enabled. Now `${CLOUDFLARE_TUNNEL_TOKEN:-}` plus a startup check inside the connector that exits with a clear message when the token is empty.
 2. `backup_local.ps1` - the `pg_dump` container wrote to `/backups` without a `-v "${BackupDir}:/backups"` mount, so every backup failed with `could not open output file`. Mount added.
 3. `restore_drill.ps1` - the `sh -c 'psql "$STEFAB_DUMP_URL" -tAc "$STEFAB_COUNTS_Q"'` form lost its inner quotes under Windows PowerShell 5.1, so `psql` saw the query split on spaces and the drill aborted. Replaced with a shell-free `psql -tAc` call using `PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE`.
-4. `DEPLOYMENT.md` - the named-tunnel procedure was only mentioned as a known gap; new section 5.1 documents the Cloudflare steps, the token location, the `stefab-tunnel` quick-connector name clash, and the requirement to prove the hostname from outside the office network.
+4. `DEPLOYMENT.md` - the named-tunnel procedure was only mentioned as a known gap; new section 5.2 documents the Cloudflare steps, the token location, the `stefab-tunnel` quick-connector name clash, and the requirement to prove the hostname from outside the office network.
 
 #### Still not verified
 - **Named tunnel, DNS record, certificate and Cloudflare Access:** no `CLOUDFLARE_TUNNEL_TOKEN` exists in `.env`, so only a quick tunnel was proven. The permanent `https://planning.<domain>` needs Stefan's Cloudflare account.
