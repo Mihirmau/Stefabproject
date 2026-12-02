@@ -98,62 +98,7 @@ This document describes how to deploy and operate the Stefab Smart Demand & Prod
   ```
   Then run `/ready`, `alembic current`, and repeat the drill's count comparison before declaring recovery complete.
 
-## 5.1 Chosen route: ngrok static dev domain
-
-Decision (2026-12-02): the rollout uses ngrok. A free ngrok account includes one
-**static dev domain** (for example `stefab-xxxx.ngrok-free.dev`) that does not
-change when the agent or the host restarts, so employees can bookmark one HTTPS
-link. The stack keeps running on this host; ngrok only forwards to it.
-
-Setup, once per host:
-
-1. Confirm the app answers locally: `http://localhost:8080`.
-2. Install the current agent. The `winget` package is 3.3.1 and **predates dev
-   domains**, so use the stable zip instead (or set `NGROK_EXE`):
-   `Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip`
-   then `Expand-Archive ngrok.zip -DestinationPath "$env:LOCALAPPDATA\ngrok"`.
-3. Create the free account at <https://dashboard.ngrok.com/signup>, copy the
-   authtoken from the dashboard and run once:
-   `"$env:LOCALAPPDATA\ngrok\ngrok.exe" config add-authtoken <TOKEN>`
-   The token stays in ngrok's own config (`ngrok.yml`); it is never written to
-   `.env` or to this repository.
-4. `scripts/ngrok-up.bat` (or `powershell -ExecutionPolicy Bypass -File
-   scripts/ngrok-up.ps1`). It brings the stack up via `start-demo.ps1 -NoTunnel`,
-   starts the agent on port 8080, reads the URL the agent **actually** got from
-   its local API (`127.0.0.1:4040/api/tunnels`), then writes `PUBLIC_URL`,
-   `CORS_ORIGINS` and `ALLOWED_HOSTS` through `set_public_url.ps1`, restarts the
-   backend and verifies `<url>/api/ready`. Pass `-Domain <name>.ngrok-free.dev`
-   only if the account is later upgraded to a custom/reserved domain.
-
-Verified live on this host (2026-12-02), `https://womankind-unaware-shape.ngrok-free.dev`:
-
-- `/` serves the SPA (200); a browser first gets ngrok's one-time warning page.
-- `/api/ready` returns 200 with `database_connected` and `redis_connected` true.
-- `POST /api/auth/login` returns 200 with the demo admin account.
-- The scheduled task restarted the agent and the URL stayed **identical**, so the
-  booked link survives restarts.
-- The old `trycloudflare` connector container was removed: only one public path
-  is open.
-
-What this route does and does not solve:
-
-- The URL is stable across restarts, but **the host and the agent must stay
-  running**; there is no failover and no second machine.
-- Free plan: one dev domain, up to 3 online endpoints, **1 GB of outbound
-  traffic and 20,000 HTTP requests per month** - company-wide use will exceed
-  that. Watch the dashboard usage page and agree a paid plan (or the inter-office
-  VPN route) before real rollout.
-- Free-plan browsers see a one-time **"You are about to visit ..." warning page**
-  before the app loads. That is ngrok, not a broken certificate. The API checks
-  skip it; scripted clients can send the header `ngrok-skip-browser-warning: 1`.
-- The login page is public, exactly as with the quick tunnel. Until ngrok
-  Traffic Policy/OAuth or the office VPN is in place, treat this as a demo-grade
-  exposure: strong unique passwords, no real customer data.
-- `scripts/autostart-run.ps1` tries `ngrok-up.ps1` first and falls back to
-  `start-demo.ps1` (quick tunnel, changing URL) when the agent is missing or not
-  authenticated, so an unattended sign-in never leaves the app offline.
-
-## 5.2 Alternative: permanent hostname via named Cloudflare Tunnel
+## 5.1 Permanent hostname via named Cloudflare Tunnel
 
 `trycloudflare` quick tunnels are demo-only: the URL changes on every restart
 and the hostname belongs to nobody. Production uses a named tunnel on a
