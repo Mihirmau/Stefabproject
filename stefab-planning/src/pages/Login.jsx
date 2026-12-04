@@ -5,7 +5,7 @@ import { landingPage, validateDisplayName } from '../utils/roles';
 import {
   Lock, Mail, User, AlertCircle, ArrowRight, ShieldCheck, Cpu,
   BarChart3, Cog, ShieldCheck as ShieldCheckAlias, Eye, EyeOff,
-  Factory, Zap, Briefcase,
+  Factory, Zap,
 } from 'lucide-react';
 import laundryDrum from '../assets/laundry-drum.png';
 
@@ -18,13 +18,12 @@ const FEATURE_RAIL = [
   { icon: ShieldCheckAlias, title: 'Built for Growth', desc: ['Powering the future of', 'laundry manufacturing.'] },
 ];
 
-// Demo identities for each role. Clicking a card only fills the name and email;
-// the password is always typed by the user and the role itself is still issued
+// Demo identities for the two roles. Clicking a card only fills the name
+// and email; the password is typed by the user and the role is still issued
 // by the backend from the database record.
 const DEMO_ACCOUNTS = [
   { label: 'Admin', email: 'admin@stefab.in', name: 'System Administrator', icon: ShieldCheck },
   { label: 'Production', email: 'production@stefab.in', name: 'Production Manager', icon: Factory },
-  { label: 'Sales', email: 'sales@stefab.in', name: 'Sales Manager', icon: Briefcase },
 ];
 
 export default function Login() {
@@ -264,12 +263,12 @@ export default function Login() {
               </div>
             </form>
 
-            {/* Role quick sign-in cards (Admin / Production / Sales) */}
+            {/* Role quick sign-in cards (Admin / Production) */}
             <div className="mt-7 pt-6 border-t border-slate-100">
               <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center mb-3">
                 Sign in as
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {DEMO_ACCOUNTS.map(({ label, email: demoEmail, name: demoName, icon: Icon }) => (
                   <button
                     key={demoEmail}

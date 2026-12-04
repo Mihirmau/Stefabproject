@@ -50,7 +50,7 @@ export default function App() {
           <Route
             path="/history"
             element={
-              <ProtectedRoute allowedRoles={['admin']}>
+              <ProtectedRoute allowedRoles={['admin', 'production_manager']}>
                 <History />
               </ProtectedRoute>
             }
@@ -66,7 +66,7 @@ export default function App() {
           <Route
             path="/system-status"
             element={
-              <ProtectedRoute allowedRoles={['admin']}>
+              <ProtectedRoute allowedRoles={['admin', 'production_manager']}>
                 <SystemStatus />
               </ProtectedRoute>
             }

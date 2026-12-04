@@ -30,22 +30,18 @@ export default function Sidebar({ isOpen }) {
     { to: '/inventory-planning', label: 'Inventory Planning', icon: Package },
     { to: '/ai-insights', label: 'AI Insights', icon: Activity },
     { to: '/import', label: 'Data Import', icon: Upload },
+    { to: '/history', label: 'History', icon: History },
+    { to: '/system-status', label: 'System Status', icon: Activity },
     { to: '/reports', label: 'Reports', icon: FileText },
   ];
 
-  const salesNav = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/reports', label: 'Reports', icon: FileText },
-  ];
 
   const navItems =
     user?.role === ROLES.ADMIN
       ? adminNav
       : user?.role === ROLES.PRODUCTION_MANAGER
         ? productionManagerNav
-        : user?.role === ROLES.SALES
-          ? salesNav
-          : [];
+        : [];
 
   return (
     <motion.aside
