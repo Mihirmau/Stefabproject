@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { PageHeader, SectionHeader } from '../components/ui';
 import { uploadOrdersFile, uploadInventoryFile, getImportHistory } from '../api/auth';
+import BASE_URL from '../api/baseUrl';
 import { useApi } from '../hooks/useApi';
 import {
   Upload, FileSpreadsheet, Download, CheckCircle2,
@@ -62,8 +63,7 @@ export default function DataImport() {
   };
 
   const handleDownloadTemplate = (type) => {
-    const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
-    window.open(`${baseUrl}/upload/template/${type}`, '_blank');
+    window.open(`${BASE_URL}/upload/template/${type}`, '_blank');
   };
 
   return (

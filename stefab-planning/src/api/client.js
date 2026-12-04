@@ -4,8 +4,7 @@
  * Handles JWT Bearer authorization, automatic token refresh, and JSON parsing.
  */
 
-// Default to same-origin /api (proxied to FastAPI); override with VITE_API_URL.
-const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+import BASE_URL from './baseUrl';
 
 // Endpoints that accept the ADMIN branch filter (?branch_id=...).
 // The backend always re-derives scope from the session; this is a display filter only.

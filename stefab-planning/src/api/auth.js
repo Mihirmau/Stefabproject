@@ -1,7 +1,5 @@
 import apiClient from './client';
-
-// Default to same-origin /api (proxied to FastAPI); override with VITE_API_URL.
-const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+import BASE_URL from './baseUrl';
 
 export async function loginUser(email, password, displayName) {
   const response = await fetch(`${BASE_URL}/auth/login`, {
