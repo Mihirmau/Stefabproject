@@ -9,8 +9,21 @@ export async function loginUser(email, password, displayName) {
   });
 
   if (!response.ok) {
-    const errData = await response.json().catch(() => ({ detail: 'Authentication failed' }));
-    throw new Error(errData.detail || 'Invalid email or password');
+    // A JSON body is a real API answer; anything else means the request never
+    // reached the backend (a proxy or hosting 404 page came back instead).
+    const rawBody = await response.text();
+    let detail = '';
+    try {
+      detail = JSON.parse(rawBody).detail || '';
+    } catch {
+      detail = '';
+    }
+    if (!detail) {
+      throw new Error(
+        `Could not reach the planning API (status ${response.status}). Please try again in a moment.`
+      );
+    }
+    throw new Error(detail);
   }
 
   return response.json();

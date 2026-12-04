@@ -39,3 +39,7 @@ backups/
 
 # Autostart / transcript logs
 stefab-planning/logs/
+
+# Local environment overrides never go to git (they hold real secrets)
+stefab-planning/.env.local
+stefab-planning/.env.*.local

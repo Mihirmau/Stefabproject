@@ -33,12 +33,19 @@ export default function Sidebar({ isOpen }) {
     { to: '/reports', label: 'Reports', icon: FileText },
   ];
 
+  const salesNav = [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/reports', label: 'Reports', icon: FileText },
+  ];
+
   const navItems =
     user?.role === ROLES.ADMIN
       ? adminNav
       : user?.role === ROLES.PRODUCTION_MANAGER
         ? productionManagerNav
-        : [];
+        : user?.role === ROLES.SALES
+          ? salesNav
+          : [];
 
   return (
     <motion.aside

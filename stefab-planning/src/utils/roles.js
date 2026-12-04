@@ -3,6 +3,7 @@
 export const ROLES = {
   ADMIN: 'admin',
   PRODUCTION_MANAGER: 'production_manager',
+  SALES: 'sales',
 };
 
 // Human-readable role label (used under the name and as the role badge).
@@ -12,6 +13,8 @@ export function roleLabel(role) {
       return 'Administrator';
     case ROLES.PRODUCTION_MANAGER:
       return 'Production Manager';
+    case ROLES.SALES:
+      return 'Sales Manager';
     default:
       return role ? role.replace(/_/g, ' ') : 'User';
   }

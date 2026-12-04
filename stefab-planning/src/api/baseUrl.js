@@ -1,24 +1,17 @@
 /**
  * Resolves the FastAPI backend base URL.
  *
- * - Local dev, Docker and IIS serve the app with a same-origin `/api` proxy
- *   (vite.config.js, nginx.conf, IIS), so `/api` stays the default.
- * - AWS Amplify hosting has no proxy for this app (its VITE_API_URL variable is
- *   scoped to the Amplify Gen 2 backend and never reaches the Vite build), so
- *   the browser talks to the Render backend directly.
- * - An absolute VITE_API_URL override always wins.
+ * The app always talks to the same-origin `/api` prefix, exactly like running it
+ * from the VS Code terminal:
+ * - `vite.config.js` proxies `/api` to the local FastAPI server in development,
+ *   nginx/IIS do the same for a company host deployment;
+ * - Vercel proxies `/api` to the Render backend through `vercel.json`.
+ *
+ * Set VITE_API_URL to an absolute `https://…` URL only to bypass those proxies
+ * (for example when a hosting provider cannot forward requests).
  */
-export const PRODUCTION_API_URL = 'https://stefabapi.onrender.com';
-
 const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
-const isAbsolute = /^https?:\/\//i.test(configured);
-const onAmplifyHost =
-  typeof window !== 'undefined' && /\.amplifyapp\.com$/i.test(window.location.hostname);
 
-const BASE_URL = isAbsolute
-  ? configured
-  : onAmplifyHost
-    ? PRODUCTION_API_URL
-    : configured || '/api';
+const BASE_URL = /^https?:\/\//i.test(configured) ? configured : '/api';
 
 export default BASE_URL;

@@ -5,7 +5,7 @@ import { landingPage, validateDisplayName } from '../utils/roles';
 import {
   Lock, Mail, User, AlertCircle, ArrowRight, ShieldCheck, Cpu,
   BarChart3, Cog, ShieldCheck as ShieldCheckAlias, Eye, EyeOff,
-  Factory, Zap,
+  Factory, Zap, Briefcase,
 } from 'lucide-react';
 import laundryDrum from '../assets/laundry-drum.png';
 
@@ -16,6 +16,15 @@ const FEATURE_RAIL = [
   { icon: BarChart3, title: 'Smarter Planning', desc: ['Forecast demand.', 'Optimize production.'] },
   { icon: Cog, title: 'Higher Efficiency', desc: ['Minimize waste.', 'Maximize output.'] },
   { icon: ShieldCheckAlias, title: 'Built for Growth', desc: ['Powering the future of', 'laundry manufacturing.'] },
+];
+
+// Demo identities for each role. Clicking a card only fills the name and email;
+// the password is always typed by the user and the role itself is still issued
+// by the backend from the database record.
+const DEMO_ACCOUNTS = [
+  { label: 'Admin', email: 'admin@stefab.in', name: 'System Administrator', icon: ShieldCheck },
+  { label: 'Production', email: 'production@stefab.in', name: 'Production Manager', icon: Factory },
+  { label: 'Sales', email: 'sales@stefab.in', name: 'Sales Manager', icon: Briefcase },
 ];
 
 export default function Login() {
@@ -63,7 +72,15 @@ export default function Login() {
     }
   };
 
-  // Quick-fill presets were removed: passwords must never ship in the bundle.
+  // Role cards fill the demo name and email only. Passwords never ship in the
+  // public bundle, and the role is still derived from the DB by the backend.
+  const fillAccount = ({ email: demoEmail, name: demoName }) => {
+    setEmail(demoEmail);
+    setDisplayName(demoName);
+    setError(null);
+    setNameError(null);
+  };
+
 
 
   return (
@@ -246,6 +263,31 @@ export default function Login() {
                 </button>
               </div>
             </form>
+
+            {/* Role quick sign-in cards (Admin / Production / Sales) */}
+            <div className="mt-7 pt-6 border-t border-slate-100">
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center mb-3">
+                Sign in as
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {DEMO_ACCOUNTS.map(({ label, email: demoEmail, name: demoName, icon: Icon }) => (
+                  <button
+                    key={demoEmail}
+                    type="button"
+                    onClick={() => fillAccount({ email: demoEmail, name: demoName })}
+                    className="flex flex-col items-center gap-1 p-2.5 bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-300 rounded-xl text-slate-700 transition"
+                  >
+                    <Icon size={16} className="text-teal-600" />
+                    <span className="text-[11px] font-semibold text-navy-900">{label}</span>
+                    <span className="text-[9px] text-slate-500 truncate w-full text-center">{demoEmail}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-400 text-center mt-2.5">
+                Fills the demo name and email. Type the password, then Log In.
+              </p>
+            </div>
+
           </div>
 
           {/* Footer: prototype tag + security note */}
