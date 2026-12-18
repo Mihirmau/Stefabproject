@@ -1,5 +1,6 @@
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -29,13 +30,23 @@ class ForecastResult(Base, TimestampMixin):
     predicted_qty = Column(Integer, nullable=False)
     lower_bound = Column(Integer, nullable=False)
     upper_bound = Column(Integer, nullable=False)
-    model_used = Column(String(50), default="Prophet", nullable=False)  # Prophet, Random Forest, etc.
+    # Prophet, Chronos (<checkpoint>) or Statistical Baseline.
+    model_used = Column(String(50), default="Prophet", nullable=False)
     mape_score = Column(Float, nullable=False)  # Mean Absolute Percentage Error
     confidence_pct = Column(Float, nullable=False, default=94.2)
     generated_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     # Version of the input data this forecast was trained on. Dashboards use it
     # to flag results as stale while a post-import recompute is running.
     data_version = Column(BigInteger, nullable=False, default=0, server_default="0")
+    # Configuration (engine selection + Chronos checkpoint + horizon) that
+    # produced this row. NULL on rows written before configuration hashing; such
+    # legacy rows are preserved but never reused as current output.
+    config_hash = Column(String(64), nullable=True, index=True)
+    # True when the forecast was trained on generated demo history. Those rows
+    # are excluded from reported real-world performance.
+    is_demo_history = Column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Optional link to the background recomputation that produced the row.
     run_id = Column(
         Integer,

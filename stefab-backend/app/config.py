@@ -9,8 +9,23 @@ import json
 from functools import lru_cache
 from typing import List, Optional, Union
 
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Resolve .env next to the project root regardless of the current working
+# directory, so the backend loads the same settings when launched from VS Code,
+# a terminal or any other cwd.
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+# The only Chronos checkpoints this build supports. Anything else is rejected
+# when settings load, instead of failing later inside a background forecast.
+CHRONOS_ALLOWED_MODEL_IDS = (
+    "amazon/chronos-bolt-tiny",
+    "amazon/chronos-2",
+)
+CHRONOS_DEFAULT_MODEL_ID = "amazon/chronos-bolt-tiny"
 
 
 class Settings(BaseSettings):
@@ -75,6 +90,10 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     FORECAST_LOCK_TIMEOUT_SECONDS: int = Field(default=120, ge=1, le=1800)
     FORECAST_RECOMPUTE_ON_IMPORT: bool = True
+    # Amazon Chronos is the secondary engine behind Prophet. Exactly one
+    # checkpoint is loaded (lazily, on first use), so switching models is a
+    # configuration change rather than a code change.
+    CHRONOS_MODEL_ID: str = CHRONOS_DEFAULT_MODEL_ID
 
     # ------------------------------------------------------------------
     # App Environment
@@ -123,6 +142,19 @@ class Settings(BaseSettings):
             return v
         return ["*"]
 
+    @field_validator("CHRONOS_MODEL_ID", mode="before")
+    @classmethod
+    def validate_chronos_model_id(cls, v):
+        value = str(v).strip() if v is not None else ""
+        if not value:
+            return CHRONOS_DEFAULT_MODEL_ID
+        if value not in CHRONOS_ALLOWED_MODEL_IDS:
+            raise ValueError(
+                f"CHRONOS_MODEL_ID must be one of {', '.join(CHRONOS_ALLOWED_MODEL_IDS)} "
+                f"(got {value!r})"
+            )
+        return value
+
     @field_validator("DB_SSLMODE", "MIGRATION_DATABASE_URL", mode="before")
     @classmethod
     def blank_string_to_none(cls, v):
@@ -132,7 +164,7 @@ class Settings(BaseSettings):
         return v
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ENV_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
     )

@@ -280,7 +280,7 @@ export default function Reports() {
         >
           <h2 className="text-lg font-bold text-gray-900 mb-4">Forecast Summary — {reportPeriod}</h2>
           {forecastBarData.length === 0 ? (
-            <p className="text-sm text-gray-400 py-8 text-center">No persisted forecasts yet — open the Demand Forecast page to run the Prophet models.</p>
+            <p className="text-sm text-gray-400 py-8 text-center">No persisted forecasts yet — open the Demand Forecast page to run the forecast models.</p>
           ) : (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={forecastBarData} margin={{ top: 0, right: 10, left: -10, bottom: 20 }}>

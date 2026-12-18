@@ -1,4 +1,6 @@
-FROM python:3.11-slim
+# 3.12 is the floor for the pinned scientific stack: numpy 2.5 requires Python
+# >=3.12, which Chronos needs (chronos-forecasting 3.x requires numpy>=2).
+FROM python:3.12-slim
 
 WORKDIR /app
 
@@ -27,4 +29,6 @@ COPY scripts ./scripts
 EXPOSE 8000
 
 # Migrations are run separately/explicitly (see docker-compose command/docs)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Render (and docker-compose) inject PORT; fall back to 8000 locally.
+# Shell form so $PORT is expanded; python -m avoids relying on script PATH.
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

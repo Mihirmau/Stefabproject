@@ -70,7 +70,7 @@ export default function SystemStatus() {
 
   const handleRetrain = async () => {
     if (!canRetrain) return;
-    if (!window.confirm('Trigger full background retraining of Prophet & Random Forest models across all machines?')) {
+    if (!window.confirm('Trigger full background retraining of the Prophet (primary) and Chronos models across all machines?')) {
       return;
     }
     setRetraining(true);
@@ -217,7 +217,7 @@ export default function SystemStatus() {
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">ML Accuracy</span>
-            <span className="badge-green text-[10px]">Prophet</span>
+            <span className="badge-green text-[10px]">Prophet + Chronos</span>
           </div>
           <div className="text-xl font-bold text-emerald-600">
             {status?.current_model_accuracy_pct ?? '—'}%
