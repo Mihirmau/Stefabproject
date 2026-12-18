@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import advisory_lock, forecast_lock_key
+from app.ml.chronos_model import QUANTILE_LEVELS, train_and_forecast_chronos
 from app.ml.prophet_model import train_and_forecast_prophet
-from app.ml.random_forest_model import train_and_forecast_rf
 from app.models.forecast import ForecastResult
 from app.models.machine import Machine
 from app.models.order import Order
@@ -29,17 +29,35 @@ from app.utils.time import utcnow
 
 FORECAST_DEDUPE_STATUSES = ("queued", "running", "success")
 
+# Horizon used by the API and the background recompute job.
+DEFAULT_FORECAST_MONTHS = 5
+
+# Bumped whenever the selection rule or engine set changes: it is part of the
+# configuration hash, so old caches, saved rows and dedupe keys stop matching.
+FORECAST_ENGINE_VERSION = "prophet_chronos_v1"
+
+# Prophet forecasts scoring worse than this are re-evaluated with Chronos.
+PROPHET_MAPE_ACCEPTANCE = 15.0
+
 
 class ForecastInProgressError(RuntimeError):
     """Raised when another worker holds the forecast lock and no result exists."""
 
 
-def forecast_config_hash(forecast_months: int = 5) -> str:
-    """Stable hash for the forecast configuration that determines results."""
+def forecast_config_hash(forecast_months: int = DEFAULT_FORECAST_MONTHS) -> str:
+    """Stable hash for the forecast configuration that determines results.
+
+    The configured Chronos checkpoint is part of the hash, so switching from
+    ``amazon/chronos-bolt-tiny`` to ``amazon/chronos-2`` invalidates cached
+    results, saved forecasts and job deduplication even when the orders did not
+    change.
+    """
     payload = {
-        "engine": "prophet_rf_v2",
+        "engine": FORECAST_ENGINE_VERSION,
         "forecast_months": int(forecast_months),
-        "selection": "prophet_then_rf_fallback",
+        "selection": "prophet_first_chronos_when_weak",
+        "chronos_model_id": settings.CHRONOS_MODEL_ID,
+        "chronos_quantiles": list(QUANTILE_LEVELS),
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -71,7 +89,9 @@ def get_monthly_orders_for_machine(machine_id: int, db: Session) -> List[Dict]:
             "y": int(row.total_qty or 0)
         })
 
-    # If database is fresh or orders are sparse, generate baseline points from machine parameters
+    # If database is fresh or orders are sparse, generate baseline points from
+    # machine parameters. These points are flagged as synthetic so they can be
+    # kept out of any reported real-world performance metric.
     if len(data_points) < 4:
         machine = db.query(Machine).filter(Machine.id == machine_id).first()
         base_qty = 15
@@ -93,10 +113,16 @@ def get_monthly_orders_for_machine(machine_id: int, db: Session) -> List[Dict]:
             qty = max(1, int(round(base_qty * (1 + 0.02 * (12 - i)) * (0.9 + 0.2 * ((i % 3) / 3)))))
             data_points.append({
                 "ds": dt.strftime("%Y-%m-01"),
-                "y": qty
+                "y": qty,
+                "synthetic": True,
             })
 
     return data_points
+
+
+def history_is_synthetic(historical: List[Dict]) -> bool:
+    """True when the history was generated because real orders were sparse."""
+    return bool(historical) and all(bool(pt.get("synthetic")) for pt in historical)
 
 
 def _historical_for_chart(historical: List[Dict]) -> List[Dict]:
@@ -110,9 +136,21 @@ def _historical_for_chart(historical: List[Dict]) -> List[Dict]:
     return hist_12
 
 
-def _forecast_cache_key(data_version: int, machine_id: int, forecast_months: int) -> str:
+def _forecast_cache_key(
+    data_version: int,
+    machine_id: int,
+    forecast_months: int,
+    config_hash: Optional[str] = None,
+) -> str:
+    """Cache key: data version plus the full forecast configuration."""
+    cfg = config_hash or forecast_config_hash(forecast_months)
     return build_cache_key(
-        data_version, "forecast", "machine", machine_id, f"months:{forecast_months}"
+        data_version,
+        "forecast",
+        "machine",
+        machine_id,
+        f"months:{forecast_months}",
+        f"cfg:{cfg}",
     )
 
 
@@ -121,14 +159,20 @@ def _load_persisted_forecast(
     machine: Machine,
     forecast_months: int,
     data_version: int,
+    config_hash: Optional[str] = None,
 ) -> Optional[ForecastResponse]:
-    """Read a persisted forecast only when it matches the current data version."""
+    """Read a persisted forecast only when data version *and* config match.
+
+    Legacy rows written before the configuration hash existed keep a NULL
+    ``config_hash``: they are preserved in the table but never reused as current.
+    """
     rows = (
         db.query(ForecastResult)
         .filter(
             ForecastResult.machine_id == machine.id,
             ForecastResult.forecast_month >= date.today(),
             ForecastResult.data_version == data_version,
+            ForecastResult.config_hash == config_hash,
         )
         .order_by(ForecastResult.forecast_month.asc())
         .limit(forecast_months)
@@ -165,10 +209,12 @@ def _compute_forecast_points(
 ) -> Tuple[List[Dict], float, float, str]:
     """Select the best available forecast engine for the given history.
 
-    Prefers a trained time-series model when reliable; falls back to an
-    explicit statistical baseline when model training is unavailable or weak.
+    Prophet stays the primary model. The configured Chronos checkpoint is only
+    evaluated when Prophet fell back to the statistical baseline or scored above
+    ``PROPHET_MAPE_ACCEPTANCE`` on its held-out months. A tie keeps Prophet, and
+    a Chronos failure keeps the valid Prophet result (or its baseline).
     """
-    # 1. Try Prophet (or its transparent baseline fallback)
+    # 1. Prophet first (or its transparent baseline fallback)
     p_points, p_mape, p_conf, p_model = train_and_forecast_prophet(
         historical, forecast_months
     )
@@ -178,27 +224,42 @@ def _compute_forecast_points(
     selected_conf = p_conf
     model_name = p_model
 
-    # 2. Evaluate Random Forest when Prophet is weak/unavailable or high-error.
-    should_try_rf = p_model != "Prophet" or p_mape > 15.0
-    if should_try_rf:
+    # 2. Evaluate the configured Chronos checkpoint when Prophet is weak.
+    if p_model != "Prophet":
+        reason = f"Prophet unavailable (using {p_model})"
+    elif p_mape > PROPHET_MAPE_ACCEPTANCE:
+        reason = f"Prophet validation MAPE {p_mape}% > {PROPHET_MAPE_ACCEPTANCE}%"
+    else:
+        reason = ""
+
+    if reason:
+        chronos_model_id = settings.CHRONOS_MODEL_ID
+        logger.info(f"Evaluating {chronos_model_id} because {reason}.")
         try:
-            rf_points, rf_mape, rf_conf, rf_model = train_and_forecast_rf(
-                historical, forecast_months
+            c_points, c_mape, c_conf, c_model = train_and_forecast_chronos(
+                historical, forecast_months, model_id=chronos_model_id
             )
-            # Prefer a real trained model over a baseline, else the lower MAPE.
-            rf_is_real = rf_model != "Statistical Baseline"
-            selected_is_real = model_name != "Statistical Baseline"
-            better = (
-                (rf_is_real and not selected_is_real)
-                or (rf_is_real == selected_is_real and rf_mape < selected_mape)
-            )
-            if better:
-                selected_points = rf_points
-                selected_mape = rf_mape
-                selected_conf = rf_conf
-                model_name = rf_model
+            prophet_is_real = model_name != "Statistical Baseline"
+            # Prophet wins ties: Chronos must be strictly better.
+            if not prophet_is_real or c_mape < selected_mape:
+                selected_points = c_points
+                selected_mape = c_mape
+                selected_conf = c_conf
+                model_name = c_model
+                logger.info(
+                    f"Selected {c_model} (MAPE {c_mape}%) over {p_model} "
+                    f"(MAPE {p_mape}%) because {reason}."
+                )
+            else:
+                logger.info(
+                    f"Kept {model_name} (MAPE {p_mape}%) over {c_model} "
+                    f"(MAPE {c_mape}%): Prophet wins ties."
+                )
         except Exception as exc:
-            logger.warning(f"Random Forest evaluation skipped: {exc}")
+            logger.warning(
+                f"Chronos evaluation failed, keeping {model_name} "
+                f"(MAPE {p_mape}%): {type(exc).__name__}: {exc}"
+            )
 
     # 3. If we only have very sparse history, label the baseline clearly.
     if len(historical) < 4 and model_name == "Statistical Baseline":
@@ -216,6 +277,8 @@ def _persist_forecast(
     confidence_pct: float,
     data_version: int,
     run_id: Optional[int],
+    config_hash: Optional[str] = None,
+    is_demo_history: bool = False,
 ) -> None:
     cur_date = date.today()
     db.query(ForecastResult).filter(
@@ -238,6 +301,8 @@ def _persist_forecast(
                 confidence_pct=confidence_pct,
                 generated_at=generated_at,
                 data_version=data_version,
+                config_hash=config_hash,
+                is_demo_history=is_demo_history,
                 run_id=run_id,
             )
         )
@@ -246,7 +311,7 @@ def _persist_forecast(
 def run_forecast_for_machine(
     machine_id: int,
     db: Session,
-    forecast_months: int = 5,
+    forecast_months: int = DEFAULT_FORECAST_MONTHS,
     force_retrain: bool = False,
     run_id: Optional[int] = None,
 ) -> ForecastResponse:
@@ -259,14 +324,19 @@ def run_forecast_for_machine(
         raise ValueError(f"Machine with id {machine_id} not found")
 
     data_version = get_data_version(db)
-    cache_key = _forecast_cache_key(data_version, machine_id, forecast_months)
+    config_hash = forecast_config_hash(forecast_months)
+    cache_key = _forecast_cache_key(
+        data_version, machine_id, forecast_months, config_hash
+    )
 
     # Fast path: versioned cache.
     if not force_retrain:
         cached = get_cache(cache_key)
         if cached:
             return ForecastResponse(**cached)
-        persisted = _load_persisted_forecast(db, machine, forecast_months, data_version)
+        persisted = _load_persisted_forecast(
+            db, machine, forecast_months, data_version, config_hash
+        )
         if persisted:
             set_cache(cache_key, persisted.model_dump())
             return persisted
@@ -275,7 +345,9 @@ def run_forecast_for_machine(
         forecast_lock_key(machine_id), settings.FORECAST_LOCK_TIMEOUT_SECONDS
     ) as acquired:
         if not acquired:
-            persisted = _load_persisted_forecast(db, machine, forecast_months, data_version)
+            persisted = _load_persisted_forecast(
+                db, machine, forecast_months, data_version, config_hash
+            )
             if persisted:
                 return persisted
             raise ForecastInProgressError(
@@ -285,12 +357,17 @@ def run_forecast_for_machine(
         # Re-check after acquiring the lock: another worker may have finished
         # while we waited, and an import may have bumped the data version.
         data_version = get_data_version(db)
-        cache_key = _forecast_cache_key(data_version, machine_id, forecast_months)
+        config_hash = forecast_config_hash(forecast_months)
+        cache_key = _forecast_cache_key(
+            data_version, machine_id, forecast_months, config_hash
+        )
         if not force_retrain:
             cached = get_cache(cache_key)
             if cached:
                 return ForecastResponse(**cached)
-            persisted = _load_persisted_forecast(db, machine, forecast_months, data_version)
+            persisted = _load_persisted_forecast(
+                db, machine, forecast_months, data_version, config_hash
+            )
             if persisted:
                 set_cache(cache_key, persisted.model_dump())
                 return persisted
@@ -310,6 +387,8 @@ def run_forecast_for_machine(
             confidence_pct=selected_conf,
             data_version=data_version,
             run_id=run_id,
+            config_hash=config_hash,
+            is_demo_history=history_is_synthetic(historical),
         )
         db.commit()
 
@@ -542,7 +621,9 @@ def get_all_model_comparisons(db: Session) -> List[ModelComparisonItem]:
 
     Every number here is aggregated from ``forecast_results`` for the next
     future months: MAPE and confidence come from the persisted rows, so the page
-    cannot show a benchmark that no run produced.
+    cannot show a benchmark that no run produced. Rows that were trained on
+    generated demo history are excluded, so a synthetic series is never reported
+    as real-world performance.
     """
     rows = (
         db.query(
@@ -552,7 +633,10 @@ def get_all_model_comparisons(db: Session) -> List[ModelComparisonItem]:
             func.count(func.distinct(ForecastResult.machine_id)),
             func.count(ForecastResult.id),
         )
-        .filter(ForecastResult.forecast_month >= date.today())
+        .filter(
+            ForecastResult.forecast_month >= date.today(),
+            ForecastResult.is_demo_history.is_(False),
+        )
         .group_by(ForecastResult.model_used)
         .all()
     )

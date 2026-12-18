@@ -62,7 +62,7 @@ export default function DemandForecast() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load the selected machine's live forecast (Prophet) whenever it changes
+  // Load the selected machine's live forecast (Prophet + Chronos) whenever it changes
   useEffect(() => {
     if (!selectedMachineId) return;
     let cancelled = false;
@@ -125,7 +125,7 @@ export default function DemandForecast() {
     <div>
       <PageHeader
         title="Demand Forecast"
-        subtitle="Live Prophet AI forecasts generated from real order history in the database"
+        subtitle="Live AI forecasts (Prophet + Chronos) generated from real order history in the database"
         icon={TrendingUp}
         actions={
           <button onClick={() => { fetchSummary(); if (selectedMachineId) { setSelectedMachineId(null); setTimeout(() => setSelectedMachineId(selectedMachineId), 0); } }} className="btn-secondary text-xs">
@@ -169,7 +169,7 @@ export default function DemandForecast() {
           </div>
           <div className="md:col-span-2 flex items-end pb-1">
             <span className="text-xs text-gray-500">
-              Forecasts are computed on demand by the Prophet engine from real orders and cached for 12 hours.
+              Forecasts are computed on demand by the Prophet + Chronos engine from real orders and cached for 12 hours.
             </span>
           </div>
         </div>
@@ -188,7 +188,7 @@ export default function DemandForecast() {
             <p className="text-xs text-gray-500 mt-0.5">
               {machine
                 ? `Unit price: ₹${machine.unit_price.toLocaleString('en-IN')} · Lead time: ${machine.lead_time_days} days · Capacity: ${machine.capacity}`
-                : 'Live forecast from the Prophet model'}
+                : 'Live forecast from the Prophet + Chronos engine'}
               {detail && ` · Model: ${detail.model_used} · Confidence: ${detail.confidence_pct}%`}
             </p>
           </div>
@@ -201,7 +201,7 @@ export default function DemandForecast() {
         {detailLoading && (
           <div className="h-72 flex items-center justify-center text-sm text-gray-500">
             <Database size={18} className="mr-2 text-navy-600 animate-pulse" />
-            Running Prophet forecast on {machine?.model_code}…
+            Running forecast on {machine?.model_code}…
           </div>
         )}
 
@@ -272,12 +272,12 @@ export default function DemandForecast() {
         <div className="px-5 py-4 border-b border-gray-100">
           <h2 className="section-title">Next 3-Month Forecast Summary</h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Latest persisted Prophet results · {summary.length} of {machines.length} models forecast · Generated live from the forecast table
+            Latest persisted forecast results · {summary.length} of {machines.length} models forecast · Generated live from the forecast table
           </p>
         </div>
         {summary.length === 0 ? (
           <div className="p-8 text-center text-gray-400 text-sm">
-            No persisted forecasts yet. Select a machine model above to run its Prophet forecast — results appear here.
+            No persisted forecasts yet. Select a machine model above to run its forecast — results appear here.
           </div>
         ) : (
           <div className="overflow-x-auto">

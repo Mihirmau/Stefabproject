@@ -23,9 +23,11 @@ from app.schemas.forecast import (
 )
 from app.services.data_version import get_data_version
 from app.services.forecast_service import (
+    DEFAULT_FORECAST_MONTHS,
     ForecastInProgressError,
     create_forecast_run,
     execute_forecast_run,
+    forecast_config_hash,
     get_all_model_comparisons,
     run_forecast_for_machine,
 )
@@ -57,6 +59,7 @@ def get_forecast_summary(
     """
     today = date.today()
     data_version = get_data_version(db)
+    current_config_hash = forecast_config_hash(DEFAULT_FORECAST_MONTHS)
     machines = (
         db.query(Machine)
         .filter(Machine.is_active == True)
@@ -120,7 +123,12 @@ def get_forecast_summary(
                 trend_pct=trend_pct,
                 generated_at=rows[0].generated_at,
                 data_version=rows[0].data_version,
-                is_stale=(rows[0].data_version != data_version),
+                # A row from a different forecasting configuration is stale even
+                # when the order data has not changed.
+                is_stale=(
+                    rows[0].data_version != data_version
+                    or rows[0].config_hash != current_config_hash
+                ),
             )
         )
 
@@ -219,7 +227,9 @@ def get_machine_demand_forecast(
     Uses versioned caching and a PostgreSQL advisory lock per machine.
     """
     try:
-        return run_forecast_for_machine(machine_id, db, forecast_months=5)
+        return run_forecast_for_machine(
+            machine_id, db, forecast_months=DEFAULT_FORECAST_MONTHS
+        )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
     except ForecastInProgressError as exc:
@@ -237,7 +247,8 @@ def trigger_model_retraining(
     db: Session = Depends(get_db),
 ):
     """
-    Trigger full background retraining of Prophet and Random Forest models across all machines.
+    Trigger full background retraining of Prophet (primary) and the configured
+    Chronos model across all machines.
     Deduplicates on (data_version, config hash): if a matching job is already
     queued, running, or successfully completed for the current data, that job is
     returned instead of starting a duplicate.

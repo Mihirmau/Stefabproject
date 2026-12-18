@@ -21,6 +21,7 @@ from app.models.machine import Machine
 from app.models.operations import ProductionDecision
 from app.models.order import Order
 from app.services.data_version import get_data_version
+from app.services.forecast_service import DEFAULT_FORECAST_MONTHS, forecast_config_hash
 from app.services.production_service import get_components_status
 from app.utils.branch_scope import BranchScope, apply_scope
 
@@ -93,8 +94,16 @@ def latest_inventory_rows(db: Session, scope: BranchScope):
     )
 
 
-def persisted_forecast_by_machine(db: Session, data_version: int) -> Dict[int, List[ForecastResult]]:
-    """Future persisted forecasts (company-wide), preferring current data version."""
+def persisted_forecast_by_machine(
+    db: Session,
+    data_version: int,
+    config_hash: Optional[str] = None,
+) -> Dict[int, List[ForecastResult]]:
+    """Future persisted forecasts (company-wide), preferring current version.
+
+    When a configuration hash is given, rows produced by a different forecasting
+    configuration are only used as a last resort, never mixed with current ones.
+    """
     today = date.today()
     rows = (
         db.query(ForecastResult)
@@ -103,6 +112,9 @@ def persisted_forecast_by_machine(db: Session, data_version: int) -> Dict[int, L
         .all()
     )
     current_rows = [row for row in rows if row.data_version == data_version]
+    if config_hash:
+        configured_rows = [row for row in current_rows if row.config_hash == config_hash]
+        current_rows = configured_rows or current_rows
     rows = current_rows or rows
     grouped: Dict[int, List[ForecastResult]] = {}
     for row in rows:
@@ -161,8 +173,10 @@ def compute_dashboard_payload(
         for name, qty in category_sales
     ]
 
-    # 2. Persisted forecasts (company-wide)
-    forecast_by_machine = persisted_forecast_by_machine(db, data_version)
+    # 2. Persisted forecasts (company-wide), for the active configuration only
+    forecast_by_machine = persisted_forecast_by_machine(
+        db, data_version, forecast_config_hash(DEFAULT_FORECAST_MONTHS)
+    )
 
     # 3. Production health from latest branch-scoped inventory snapshot per machine
     health_data = []

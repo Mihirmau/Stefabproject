@@ -54,7 +54,7 @@ export default function SettingsPage() {
     confidenceLevel: '88',
     currency: 'INR',
     theme: 'light',
-    aiModel: 'Prophet',
+    aiModel: 'Prophet + Chronos (Auto)',
     autoRun: true,
     seasonalAdjustment: true,
     outlierDetection: true,
@@ -313,9 +313,9 @@ export default function SettingsPage() {
                     {['80', '85', '88', '90', '95'].map(v => <option key={v} value={v}>{v}%</option>)}
                   </select>
                 </SettingRow>
-                <SettingRow label="AI Forecast Model" desc="Primary model used for demand prediction">
+                <SettingRow label="AI Forecast Model" desc="Prophet runs first; Chronos runs when Prophet is weak">
                   <select value={settings.aiModel} onChange={e => update('aiModel', e.target.value)} className={selectClass}>
-                    {['Prophet', 'Holt-Winters', 'Random Forest', 'XGBoost', 'Auto-Select'].map(v => <option key={v}>{v}</option>)}
+                    {['Prophet + Chronos (Auto)'].map(v => <option key={v}>{v}</option>)}
                   </select>
                 </SettingRow>
                 <SettingRow label="Auto-Run Forecast" desc="Automatically regenerate forecast when new data is available">
